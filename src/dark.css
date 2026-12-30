@@ -1,0 +1,104 @@
+:root {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --blue: #85aaff;
+  --border: #343e50;
+  --muted: #9baac1;
+  --grid-dot: #394355;
+  --map-mask: #0b101ba6;
+  --map-node: #536886;
+  --shadow: 0 1px 4px #050b1466, 0 4px 12px #050b142b;
+  background: #10151e;
+}
+[data-theme='dark'] .primary:not(.destructive) {
+  background: #3668ee;
+}
+[data-theme='dark'] .primary:not(.destructive):hover {
+  background: #4277ff;
+}
+[data-theme='dark'] .react-flow {
+  --xy-edge-stroke: #546fa7;
+  --xy-minimap-background-color: #1c2330;
+}
+[data-theme='dark'] .react-flow__edge:hover .react-flow__edge-path {
+  stroke: #85aaff;
+}
+[data-theme='dark'] .command-trigger {
+  color: #c3d2e8;
+}
+[data-theme='dark'] :is(.hub, .dialog, .dropdown, .target-pop) {
+  background: #1c2330;
+  box-shadow: 0 15px 48px #03070e73;
+}
+[data-theme='dark'] .overlay {
+  background: #04091299;
+}
+[data-theme='dark'] .hub::backdrop {
+  background: #04091299;
+}
+[data-theme='dark'] .card {
+  background: #202938;
+  border-color: #39475c;
+}
+[data-theme='dark'] .card:hover {
+  border-color: #6081b5;
+}
+[data-theme='dark'] .card:is(.selected, .running) {
+  border-color: var(--blue);
+}
+[data-theme='dark'] .card.problem {
+  border-color: #fb7688;
+}
+[data-theme='dark'] .tile-map {
+  background:
+    radial-gradient(#374356 0.75px, transparent 0.9px) 0 0/14px 14px,
+    #151d29;
+}
+[data-theme='dark'] .project-tile.current .tile-map {
+  background-color: #192944;
+}
+[data-theme='dark'] .tile-map g rect:first-child {
+  fill: #29374d;
+  stroke: #4b5a73;
+}
+[data-theme='dark'] .tile-map g path {
+  stroke: #8599b7;
+}
+[data-theme='dark'] .project-tile.current {
+  border-color: #779dff;
+}
+[data-theme='dark'] .stage-label button:first-child {
+  color: color-mix(in srgb, currentColor 48%, white);
+}
+[data-theme='dark'] .sticky {
+  color: #edf2fa;
+}
+[data-theme='dark'] .note-header {
+  color: #c6d2e3;
+}
+[data-theme='dark'] .note-header button:hover {
+  color: white;
+}
+[data-theme='dark'] .system .segments button[aria-pressed='true'] {
+  background: #2a3b58;
+}
+[data-theme='dark'] .target-btn:not(.unset) {
+  background: #151c28;
+}
+[data-theme='dark'] .project-row.chosen i {
+  background: #344b72;
+}
+@media (max-width: 650px) {
+  header > .settings-btn {
+    display: inline-flex;
+  }
+  .tools {
+    max-width: calc(100% - 16px);
+    overflow: auto;
+  }
+  .tools > button {
+    flex: none;
+  }
+}

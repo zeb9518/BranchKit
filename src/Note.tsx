@@ -57,7 +57,7 @@ export function StickyNote({ data, selected }: NodeProps<NoteNode>) {
     <div
       className={'sticky' + (selected || data.marked ? ' marked' : '') + (readOnly ? ' readonly' : '')}
       style={{
-        background,
+        background: 'light-dark(' + background + ', color-mix(in srgb,' + background + ' 17%,#101725))',
         borderColor: accent + '85',
         width: preview?.width ?? note.width,
         height: preview?.height ?? note.height,

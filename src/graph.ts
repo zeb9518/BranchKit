@@ -16,6 +16,10 @@ export type Block = {
   position: Point
   title: string
   text: string
+  stage?: string
+  speaker?: string
+  visual?: string
+  risk?: { chance: number; to: string }
   ports: Port[]
   variable: string
   op: string
@@ -43,7 +47,11 @@ export function canvasItems(p: Project): Array<Block | Note> {
 }
 export const uid = () => crypto.randomUUID()
 export const width = (k: Kind) => (k === 'start' ? 160 : k === 'choice' ? 252 : k === 'end' ? 212 : 228)
-export const height = (n: Block) =>
+export function outputs(n: Block): Port[] {
+  return n.risk ? [...n.ports, { id: 'risk:' + n.id, label: '提前结局', to: n.risk.to }] : n.ports
+}
+export const height = (n: Block) => baseHeight(n) + (n.risk ? 39 : 0)
+const baseHeight = (n: Block) =>
   n.kind === 'start'
     ? 60
     : n.kind === 'choice'
@@ -88,7 +96,7 @@ export function demo(life = false): Project {
   const p = blank(life ? '人生选择器' : '青云问道', life ? '人生模拟' : '修真')
   const v = { id: uid(), name: life ? '经验' : '灵力', value: 50 }
   p.variables = [v, { id: uid(), name: life ? '积蓄' : '悟性', value: life ? 100 : 8 }]
-  function make(k: Kind, x: number, y: number, title: string, text = '') {
+  function make(k: Kind, x: number, y: number, title: string, text = ''): Block {
     return { ...block(k, x, y, v.id), title, text }
   }
   const a = make('start', 0, 211, '开始')
@@ -124,7 +132,7 @@ export function demo(life = false): Project {
     life ? '你开始独自接单，慢慢找到了自己的节奏。' : '你决定云游四方，在天地之间寻找自己的道。',
   )
   const choices = life
-    ? ['请学长推荐', '参加面试', '独立接单']
+    ? ['冒险进山补拍作品', '参加面试', '独立接单']
     : ['出示引荐信', '参加入门试炼', '独自下山修行']
   a.ports[0].to = b.id
   b.ports = [c, d, e].map((n, i) => ({ id: uid(), label: choices[i], to: n.id }))
@@ -133,6 +141,35 @@ export function demo(life = false): Project {
   d.ports[1].to = g.id
   e.ports[0].to = g.id
   p.nodes = [a, b, c, d, e, f, g]
+  if (life) {
+    const accident = make(
+      'end',
+      870,
+      155,
+      '未寄出的作品集',
+      '山洪冲毁了便桥。你没能走出峡谷，背包里还装着没寄出的作品集。',
+    )
+    const trip = make(
+      'story',
+      555,
+      0,
+      '雨季写生',
+      '暴雨将至，桥头亮起了警示灯。你想赶在天黑之前过桥，拍下最后一张照片。',
+    )
+    c.position = { x: 1180, y: 0 }
+    d.position = { x: 1180, y: 180 }
+    e.position = { x: 1180, y: 400 }
+    f.position.x = 1500
+    g.position.x = 1500
+    b.position.y = 230
+    a.position.y = 320
+    trip.ports[0].to = c.id
+    trip.risk = { chance: 15, to: accident.id }
+    b.ports[0].to = trip.id
+    for (const n of [a, b, trip, accident]) n.stage = '1–20 岁 · 求学'
+    for (const n of [c, d, e, f, g]) n.stage = '20–40 岁 · 职业'
+    p.nodes.push(trip, accident)
+  }
   return p
 }
 export type Issue = { id: string; message: string }
@@ -143,6 +180,11 @@ export function validate(p: Project): Issue[] {
   if (starts.length !== 1) issues.push({ id: '', message: '需要且只能有一个开始节点' })
   for (const n of p.nodes) {
     const fail = (message: string) => issues.push({ id: n.id, message })
+    if (n.risk) {
+      if (n.kind === 'start' || n.kind === 'end' || !(n.risk.chance > 0 && n.risk.chance <= 100))
+        fail('提前结局概率需大于 0 且不超过 100%')
+      if (nodes.get(n.risk.to)?.kind !== 'end') fail('提前结局必须连接到结束节点')
+    }
     if (!n.title.trim()) fail('请填写标题')
     if (['story', 'choice', 'end'].includes(n.kind) && !n.text.trim()) fail('请填写内容')
     if (isLogic(n.kind) && !p.variables.some((v) => v.id === n.variable)) fail('请选择有效变量')
@@ -164,7 +206,7 @@ export function validate(p: Project): Issue[] {
     if (seen.has(n.id)) return
     seen.add(n.id)
     active.add(n.id)
-    for (const port of n.ports) {
+    for (const port of outputs(n)) {
       const child = nodes.get(port.to ?? '')
       if (child) visit(child)
     }
@@ -210,16 +252,22 @@ export function advance(p: Project, s: Step, choice?: string, draw = Math.random
     note = name + ' ' + x + ' → ' + values[key]
   }
   if (!port?.to) throw Error('没有可用的出口')
+  if (n.risk && draw() * 100 < n.risk.chance)
+    return {
+      id: n.risk.to,
+      values,
+      note: [note, '触发提前结局 ' + n.risk.chance + '%'].filter(Boolean).join(' · '),
+    }
   return { id: port.to, values, note }
 }
 export function layout(p: Project) {
   const depths = new Map<string, number>(),
     incoming = new Map(p.nodes.map((n) => [n.id, 0]))
   for (const n of p.nodes)
-    for (const o of n.ports) if (o.to) incoming.set(o.to, (incoming.get(o.to) ?? 0) + 1)
+    for (const o of outputs(n)) if (o.to) incoming.set(o.to, (incoming.get(o.to) ?? 0) + 1)
   const queue = p.nodes.filter((n) => !incoming.get(n.id))
   for (const n of queue) {
-    for (const o of n.ports) {
+    for (const o of outputs(n)) {
       const next = p.nodes.find((a) => a.id === o.to)
       if (!next) continue
       depths.set(next.id, Math.max(depths.get(next.id) ?? 0, (depths.get(n.id) ?? 0) + 1))
@@ -227,19 +275,29 @@ export function layout(p: Project) {
       if (!incoming.get(next.id)) queue.push(next)
     }
   }
-  const cols = new Map<number, Block[]>()
-  for (const n of p.nodes) {
-    const d = depths.get(n.id) ?? 0
-    cols.set(d, [...(cols.get(d) ?? []), n])
+  // Keep named stages in separate horizontal bands after automatic layout.
+  const groups = new Map<string, Block[]>()
+  for (const n of [...p.nodes].sort((a, b) => (depths.get(a.id) ?? 0) - (depths.get(b.id) ?? 0))) {
+    const name = n.stage ? 'stage:' + n.stage : 'depth:' + (depths.get(n.id) ?? 0)
+    if (!groups.has(name)) groups.set(name, [])
+    groups.get(name)!.push(n)
   }
   let x = 0
-  for (const [, col] of [...cols].sort(([a], [b]) => a - b)) {
-    let y = -col.reduce((sum, n) => sum + height(n) + 55, 0) / 2
-    for (const n of col) {
-      n.position = { x, y }
-      y += height(n) + 55
+  for (const group of groups.values()) {
+    const cols = new Map<number, Block[]>()
+    for (const n of group) {
+      const d = depths.get(n.id) ?? 0
+      if (!cols.has(d)) cols.set(d, [])
+      cols.get(d)!.push(n)
     }
-    x += Math.max(...col.map((n) => width(n.kind))) + 98
+    for (const [, col] of [...cols].sort(([a], [b]) => a - b)) {
+      let y = -col.reduce((sum, n) => sum + height(n) + 55, 0) / 2
+      for (const n of col) {
+        n.position = { x, y }
+        y += height(n) + 55
+      }
+      x += Math.max(...col.map((n) => width(n.kind))) + 98
+    }
   }
 }
 
@@ -251,4 +309,24 @@ export function destination(p: Project, handle: string) {
   const port: Port = { id: uid(), label }
   branch.ports.push(port)
   return port
+}
+
+// The same built-in project on two new devices must have the same identity.
+export function example(life = false) {
+  const p = demo(life)
+  p.id = life ? 'branchkit-life' : 'branchkit-cultivation'
+  const names = new Map<string, string>()
+  p.variables.forEach((v, i) => names.set(v.id, 'var-' + i))
+  p.nodes.forEach((n, i) => names.set(n.id, 'node-' + i))
+  for (const v of p.variables) v.id = names.get(v.id)!
+  for (const n of p.nodes) {
+    n.id = names.get(n.id)!
+    n.variable = names.get(n.variable) ?? ''
+    for (const [i, o] of n.ports.entries()) {
+      o.id = n.id + '-out-' + i
+      o.to = names.get(o.to!)
+    }
+    if (n.risk) n.risk.to = names.get(n.risk.to)!
+  }
+  return p
 }

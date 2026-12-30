@@ -1,0 +1,111 @@
+import { z } from 'zod'
+import { type Project, validate } from './graph.ts'
+
+export const id = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-]{1,80}$/)
+  .refine((s) => !Object.hasOwn(Object.prototype, s))
+const point = z.strictObject({ x: z.number().min(-1e7).max(1e7), y: z.number().min(-1e7).max(1e7) })
+export const variableSchema = z.strictObject({
+  id,
+  name: z.string().trim().min(1).max(32),
+  value: z.number(),
+})
+export const kindSchema = z.enum(['start', 'story', 'choice', 'end', 'condition', 'effect', 'random'])
+const port = z.strictObject({ id, label: z.string(), to: id.optional() })
+export const extras = {
+  stage: z.string().max(40).optional(),
+  speaker: z.string().max(40).optional(),
+  visual: z.string().optional(),
+  risk: z.strictObject({ chance: z.number().positive().max(100), to: id }).optional(),
+}
+const node = z.strictObject({
+  id,
+  kind: kindSchema,
+  ...extras,
+  position: point,
+  title: z.string(),
+  text: z.string(),
+  ports: z.array(port).max(256),
+  variable: z.string(),
+  op: z.string(),
+  value: z.number(),
+})
+const note = z.strictObject({
+  id,
+  position: point,
+  width: z.number().positive().max(1e5),
+  height: z.number().positive().max(1e5),
+  text: z.string(),
+  color: z.number().int().min(0).max(4),
+})
+export const projectSchema = z
+  .strictObject({
+    id,
+    name: z.string().trim().min(1).max(32),
+    genre: z.string().max(16),
+    variables: z.array(variableSchema),
+    nodes: z.array(node).min(1).max(2000),
+    notes: z.array(note).optional(),
+  })
+  .superRefine((p, ctx) => {
+    const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
+    const ids = new Set<string>()
+    for (const a of [...p.nodes, ...(p.notes ?? []), ...p.nodes.flatMap((n) => n.ports)]) {
+      if (ids.has(a.id)) fail('节点、出口或便签 ID 重复')
+      ids.add(a.id)
+    }
+    if (
+      new Set(p.variables.map((v) => v.id)).size !== p.variables.length ||
+      new Set(p.variables.map((v) => v.name)).size !== p.variables.length
+    )
+      fail('变量重复')
+    if (p.nodes.filter((n) => n.kind === 'start').length !== 1) fail('需要一个开始节点')
+    for (const n of p.nodes) {
+      if (n.risk && (n.kind === 'start' || n.kind === 'end')) fail('开始和结束节点不支持提前结局')
+      const total = n.ports.length
+      if (
+        n.kind === 'choice' || n.kind === 'random'
+          ? total < 2
+          : total !== (n.kind === 'condition' ? 2 : n.kind === 'end' ? 0 : 1)
+      )
+        fail('出口数量错误：' + n.title)
+      if (n.kind === 'condition' && !['≥', '>', '=', '≤', '<', '≠'].includes(n.op))
+        fail('判断运算符无效')
+      if (n.kind === 'effect' && !['+=', '-=', '='].includes(n.op)) fail('赋值运算符无效')
+    }
+  })
+export const fileSchema = z.strictObject({
+  format: z.literal('branchkit.studio'),
+  version: z.literal(1),
+  project: projectSchema,
+})
+export function toFile(p: Project) {
+  return { format: 'branchkit.studio' as const, version: 1 as const, project: projectSchema.parse(p) }
+}
+export function parseFile(input: unknown): Project {
+  const result = fileSchema.safeParse(input)
+  if (!result.success)
+    throw Error(
+      '请导入 BranchKit Studio v1 项目 JSON。' +
+        result.error.issues[0].path.join('.') +
+        ' ' +
+        result.error.issues[0].message,
+    )
+  return result.data.project
+}
+export function playable(p: Project) {
+  const checked = projectSchema.parse(p)
+  const problems = validate(checked)
+  if (problems.length)
+    throw Error('请先修复流程中的 ' + problems.length + ' 个问题。' + problems[0].message)
+  return checked
+}
+export function freeName(projects: Project[], name: string) {
+  let proposal = name
+  for (let i = 2; projects.some((q) => q.name === proposal); i++) {
+    const suffix = ' (' + i + ')'
+    proposal = name.slice(0, 32 - suffix.length) + suffix
+  }
+  return proposal
+}

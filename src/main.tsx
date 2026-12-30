@@ -19,7 +19,6 @@ import {
   MousePointer2,
   PanelLeftClose,
   PanelLeftOpen,
-  CloudCheck,
   Undo2,
   Redo2,
   ShieldCheck,
@@ -42,7 +41,11 @@ import {
   AlignVerticalJustifyEnd,
   Trash2,
   X,
+  PanelsTopLeft,
   Keyboard,
+  Folders,
+  Smartphone,
+  Download,
   StickyNote as NoteIcon,
   Folder,
   Settings2,
@@ -54,10 +57,12 @@ import {
 import {
   type Kind,
   labels,
+  demo,
   blank,
   block,
   width,
   height,
+  outputs,
   destination,
   uid,
   validate,
@@ -70,11 +75,17 @@ import {
 import { Commands, type Command } from './Commands'
 import { snapNode, alignNodes, distribute, type Guide } from './alignment'
 import { useStudio } from './store'
+import { freeName } from './projectFile'
 import { Mark, Card, Link, Badge, kinds, type CardNode } from './Cards'
 import { Panel, Inspector, Checks, Player } from './Panels'
 import { StickyNote, type NoteNode } from './Note'
 import './style.css'
+import { Preview, Projects, type LibraryPage } from './Projects'
+import { useBridge } from './sync'
 import './notes.css'
+import { CloudStatus, SettingsButton, SettingsDialog, usePreferences, settings } from './Settings'
+import './dark.css'
+import { regions, StageEditor } from './Stages'
 
 type CanvasNode = CardNode | NoteNode
 const nodeTypes = { card: Card, note: StickyNote },
@@ -118,8 +129,9 @@ function Icon({
     </button>
   )
 }
-function App() {
+function App({ manage, blocked }: { manage: (page: LibraryPage) => void; blocked: boolean }) {
   const [aligning, setAligning] = useState<string[]>()
+  const [stage, setStage] = useState<string>()
   const [guides, setGuides] = useState<Guide[]>([])
   const { projects, active, past, future, edit, switchTo, travel, snapping, toggleSnap } = useStudio()
   const p = projects.find((p) => p.id === active)!
@@ -138,6 +150,7 @@ function App() {
     setHand(pan)
     if (!playing) close()
   }
+  const projectButton = useRef<HTMLButtonElement>(null)
   const [filter, setFilter] = useState(''),
     [projectMenu, setProjectMenu] = useState(false)
   const [popup, show] = useState<Popup>(),
@@ -162,6 +175,7 @@ function App() {
     }
   }, [active, sizes, p.nodes, p.notes, rf])
   const [moving, move] = useState<Record<string, Point>>({})
+  const areas = regions(p.nodes, moving, sizes)
   const [error, setError] = useState(''),
     [saved, setSaved] = useState(() => useStudio.persist.hasHydrated())
   const canvas = useRef<HTMLDivElement>(null),
@@ -254,7 +268,10 @@ function App() {
     edit((q) => {
       q.nodes = q.nodes.filter((n) => !deletions.has(n.id))
       if (q.notes) q.notes = q.notes.filter((n) => !deletions.has(n.id))
-      for (const n of q.nodes) for (const o of n.ports) if (o.to && deletions.has(o.to)) delete o.to
+      for (const n of q.nodes) {
+        if (n.risk && deletions.has(n.risk.to)) delete n.risk
+        for (const o of n.ports) if (o.to && deletions.has(o.to)) delete o.to
+      }
     })
     close()
   }
@@ -337,6 +354,10 @@ function App() {
     )
     if (kind === 'random') n.ports.forEach((o, i) => (o.label = '分支 ' + (i + 1)))
     edit((q) => {
+      if (portId)
+        n.stage = q.nodes.find(
+          (m) => m.ports.some((o) => o.id === portId) || portId === 'new:' + m.id,
+        )?.stage
       const port = portId ? destination(q, portId) : undefined
       if (pull) {
         n.position = { x: pos.x, y: pos.y - height(n) / 2 }
@@ -557,12 +578,17 @@ function App() {
     { title: (grid ? '隐藏' : '显示') + '网格', key: 'G', run: () => setGrid(!grid) },
     { title: (minimap ? '隐藏' : '显示') + '缩略图', key: 'M', run: () => setMinimap(!minimap) },
     { title: (closed ? '显示' : '收起') + '节点库', key: 'B', run: () => setClosed(!closed) },
+    { title: '全部项目 · 导入与管理', run: () => manage('list') },
+    { title: '导出项目与剧本', run: () => manage('export') },
+    { title: '手机预览', run: () => manage('preview') },
     { title: '新建项目', run: () => modal('new') },
+    { title: '系统设置 · 外观与云端同步', run: settings },
     { title: '操作指南', key: '?', run: () => modal('help') },
   ]
   if (!playing) {
     const mod = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'
     commands.unshift(
+      { title: '创建分区', run: () => setStage('') },
       { title: '添加便签', key: 'N', run: () => addNote() },
       { title: '运行测试', key: mod + ' Enter', run: test },
       {
@@ -593,7 +619,11 @@ function App() {
   }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (e.isComposing) return
+      if (blocked || e.isComposing) return
+      if (stage !== undefined) {
+        if (e.key === 'Escape') setStage(undefined)
+        return
+      }
       if (e.key === 'Escape') {
         if (popup) show(undefined)
         else if (projectMenu) setProjectMenu(false)
@@ -757,13 +787,14 @@ function App() {
     },
   }))
   const edges: Edge[] = p.nodes.flatMap((n) =>
-    n.ports
+    outputs(n)
       .filter((o) => o.to)
       .map((o) => ({
         id: o.id,
         type: 'link',
         source: n.id,
         sourceHandle: o.id,
+        style: o.id.startsWith('risk:') ? { stroke: '#d96a7c', strokeDasharray: '6 5' } : undefined,
         target: o.to!,
         data: {
           hint: nodes.length === 2,
@@ -807,7 +838,22 @@ function App() {
       <header>
         <Mark />
         <div className="sep" />
-        <button className="project-btn" onClick={() => setProjectMenu(true)}>
+        <button
+          className="all-projects"
+          title="全部项目"
+          aria-label="全部项目"
+          onClick={() => manage('list')}
+        >
+          <Folders size={17} />
+          <span>全部项目</span>
+        </button>
+        <span className="hub-divider">/</span>
+        <button
+          className="project-btn"
+          ref={projectButton}
+          aria-expanded={projectMenu}
+          onClick={() => setProjectMenu(true)}
+        >
           <span>{p.name}</span>
           <ChevronDown size={15} />
         </button>
@@ -817,16 +863,20 @@ function App() {
           新建项目
         </button>
         <div className="grow" />
-        <span className={'saved ' + (!saved ? 'bad' : '')}>
-          <CloudCheck size={16} />
-          {saved ? '已保存至本地' : '本地保存失败'}
-        </span>
+        <CloudStatus saved={saved} />
         <div className="sep" />
         <Icon title="撤销" onClick={() => history(true)} disabled={!past.length || playing}>
           <Undo2 />
         </Icon>
         <Icon title="重做" onClick={() => history(false)} disabled={!future.length || playing}>
           <Redo2 />
+        </Icon>
+        <SettingsButton />
+        <Icon title="手机预览" onClick={() => manage('preview')}>
+          <Smartphone />
+        </Icon>
+        <Icon title="导出项目" onClick={() => manage('export')}>
+          <Download />
         </Icon>
         <button
           className="secondary verify"
@@ -940,10 +990,24 @@ function App() {
             add(
               k,
               rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }),
-              k === 'end' ? undefined : port,
+              k === 'end' || port?.startsWith('risk:') ? undefined : port,
             )
           }}
         >
+          {areas.map((a) => (
+            <div
+              key={a.name}
+              className="stage-region"
+              style={{
+                left: dx + (a.x - 24) * zoom,
+                top: dy + (a.y - 60) * zoom,
+                width: (a.r - a.x + 48) * zoom,
+                height: (a.b - a.y + 84) * zoom,
+                borderColor: a.color + '75',
+                background: a.color + '0b',
+              }}
+            />
+          ))}
           <ReactFlow<CanvasNode>
             key={p.id}
             nodes={[...nodes, ...notes]}
@@ -1021,20 +1085,54 @@ function App() {
             isValidConnection={(c) =>
               c.source !== c.target && c.target !== p.nodes.find((n) => n.kind === 'start')?.id
             }
-            onEdgeClick={(e, edge) => insert(edge.id, e.clientX, e.clientY)}
+            onEdgeClick={(e, edge) => {
+              if (playing || hand) return
+              if (edge.id.startsWith('risk:')) inspect(edge.source)
+              else insert(edge.id, e.clientX, e.clientY)
+            }}
           >
-            {grid && <Background color="#d4dae5" gap={20} size={1.05} />}
+            {grid && <Background color="var(--grid-dot,#d4dae5)" gap={20} size={1.05} />}
             {!pane && minimap && (
               <MiniMap
                 position="bottom-right"
                 zoomable
                 pannable
-                maskColor="rgba(228,233,242,.55)"
-                nodeColor={(n) => (n.type === 'note' ? '#edc45c' : '#bcc7d9')}
+                maskColor="var(--map-mask,rgba(228,233,242,.55))"
+                nodeColor={(n) => (n.type === 'note' ? '#edc45c' : 'var(--map-node,#bcc7d9)')}
                 nodeBorderRadius={3}
               />
             )}
           </ReactFlow>
+          {areas.map((a) => (
+            <div
+              key={a.name}
+              className="stage-label"
+              style={{
+                left: dx + (a.x - 12) * zoom,
+                top: dy + (a.y - 49) * zoom,
+                transform: 'scale(' + zoom + ')',
+                color: a.color,
+              }}
+            >
+              <button disabled={playing} title="编辑分区" onClick={() => setStage(a.name)}>
+                <PanelsTopLeft size={15} />
+                {a.name}
+              </button>
+              <button
+                disabled={playing}
+                title="选中整个分区"
+                onClick={() => {
+                  chooseMode(false)
+                  setAligning(a.ids)
+                }}
+              >
+                {a.ids.length} 节点
+              </button>
+            </div>
+          ))}
+          {stage !== undefined && (
+            <StageEditor stage={stage} nodes={p.nodes} ids={ids} close={() => setStage(undefined)} />
+          )}
           {box && <div className="selection-box" style={box} />}
           {guides.length > 0 && (
             <svg className="snap-guides" aria-hidden="true">
@@ -1157,6 +1255,9 @@ function App() {
               <NoteIcon />
             </button>
             <div className="sep" />
+            <Icon title="创建分区" disabled={playing} onClick={() => setStage('')}>
+              <PanelsTopLeft />
+            </Icon>
             <Icon title="缩小" onClick={() => void rf.zoomOut()}>
               <Minus />
             </Icon>
@@ -1234,17 +1335,52 @@ function App() {
       {projectMenu && (
         <>
           <div className="mask" onClick={() => setProjectMenu(false)} />
-          <div className="dropdown project-list">
-            <div className="caption">我的项目</div>
+          <div
+            className="dropdown project-list"
+            style={{
+              left: Math.max(
+                8,
+                Math.min(innerWidth - 294, projectButton.current!.getBoundingClientRect().left),
+              ),
+              top: projectButton.current!.getBoundingClientRect().bottom + 6,
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') projectButton.current?.focus()
+              const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')]
+              const i = buttons.indexOf(document.activeElement as HTMLButtonElement)
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                buttons[(i + buttons.length + (e.key === 'ArrowUp' ? -1 : 1)) % buttons.length]?.focus()
+              }
+            }}
+          >
+            <button
+              onClick={() => {
+                setProjectMenu(false)
+                manage('list')
+              }}
+            >
+              <Folders size={16} />
+              全部项目 · 管理与导入
+            </button>
+            <hr />
             {projects.map((q) => (
               <button
                 key={q.id}
-                className={q.id === active ? 'chosen' : ''}
+                className={'project-row ' + (q.id === active ? 'chosen' : '')}
+                autoFocus={q.id === active}
+                aria-current={q.id === active}
                 onClick={() => (q.id === active ? setProjectMenu(false) : change(q.id))}
               >
-                <Folder size={16} />
-                <span>{q.name}</span>
-                <small>{q.genre}</small>
+                <i>
+                  <Folder size={16} />
+                </i>
+                <span>
+                  {q.name}
+                  <small>
+                    {q.genre || '未分类'} · {q.nodes.length} 个节点
+                  </small>
+                </span>
                 {q.id === active && <Check size={15} />}
               </button>
             ))}
@@ -1341,6 +1477,25 @@ function App() {
                 </p>
                 <p>点击校验定位问题。运行测试时选择路径，查看数值和结局。</p>
                 <hr />
+                <h4>
+                  <PanelsTopLeft size={17} />
+                  剧情分区
+                </h4>
+                <p>
+                  框选节点后点底部「创建分区」。点击区名修改成员，点击节点数整组选中，拖动任一卡片一起移动。
+                </p>
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    const copy = demo(true)
+                    copy.name = freeName(projects, copy.name)
+                    change(copy.id, copy)
+                  }}
+                >
+                  <Plus size={15} />
+                  从人生分区示例新建项目
+                </button>
+                <hr />
                 <p>V 选择和框选　 H 平移　 空格 临时平移</p>
                 <p>F 适应画布　Shift F 定位选中节点　/ 搜索节点</p>
                 <p>⌘ / Ctrl + K　快捷指令及全部画布工具</p>
@@ -1435,8 +1590,26 @@ function App() {
     </div>
   )
 }
-createRoot(document.getElementById('root')!).render(
-  <ReactFlowProvider>
-    <App />
-  </ReactFlowProvider>,
-)
+function Workspace() {
+  const active = useStudio((s) => s.active)
+  const project = useStudio((s) => s.projects.find((p) => p.id === s.active))
+  const [view, setView] = useState<LibraryPage>()
+  const online = useBridge()
+  const revision = useStudio((s) => s.revision)
+  const opened = usePreferences()
+  const entry = view ?? (!active ? 'list' : undefined)
+  return (
+    <>
+      {active && (
+        <ReactFlowProvider key={active + revision}>
+          <App manage={setView} blocked={!!entry || opened} />
+        </ReactFlowProvider>
+      )}
+      {opened && <SettingsDialog online={online} />}
+      {entry === 'preview'
+        ? project && <Preview project={project} close={() => setView(undefined)} />
+        : entry && <Projects entry={entry} online={online} close={() => setView(undefined)} />}
+    </>
+  )
+}
+createRoot(document.getElementById('root')!).render(<Workspace />)

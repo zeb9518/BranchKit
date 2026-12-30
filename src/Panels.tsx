@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { useState } from 'react'
 import {
   Check,
@@ -15,8 +16,10 @@ import {
   Settings2,
   Waypoints,
 } from 'lucide-react'
+import { TargetPicker } from './TargetPicker'
 import { Badge } from './Cards'
 import {
+  block,
   uid,
   isLogic,
   isMulti,
@@ -97,14 +100,18 @@ export function Inspector({
         <>
           <label>
             项目变量
-            <select value={n.variable} onChange={(e) => patch((m) => (m.variable = e.target.value))}>
-              <option value="">选择变量</option>
-              {p.variables.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name} · 初始值 {v.value}
-                </option>
-              ))}
-            </select>
+            <Select
+              label="项目变量"
+              placeholder="选择变量"
+              value={n.variable}
+              search={p.variables.length > 6 ? '搜索变量' : undefined}
+              options={p.variables.map((v) => ({
+                value: v.id,
+                label: v.name,
+                hint: '初始值 ' + v.value,
+              }))}
+              change={(value) => patch((m) => (m.variable = value))}
+            />
           </label>
           {!p.variables.length && (
             <button className="secondary wide" onClick={variable}>
@@ -115,13 +122,26 @@ export function Inspector({
           <label>
             {n.kind === 'condition' ? '判断条件' : '赋值方式'}
             <div className="row">
-              <select value={n.op} onChange={(e) => patch((m) => (m.op = e.target.value))}>
-                {(n.kind === 'condition' ? ['≥', '>', '=', '≤', '<', '≠'] : ['+=', '-=', '=']).map(
-                  (op) => (
-                    <option key={op}>{op}</option>
-                  ),
-                )}
-              </select>
+              <Select
+                label={n.kind === 'condition' ? '判断条件' : '赋值方式'}
+                value={n.op}
+                options={(n.kind === 'condition'
+                  ? [
+                      ['≥', '大于等于'],
+                      ['>', '大于'],
+                      ['=', '等于'],
+                      ['≤', '小于等于'],
+                      ['<', '小于'],
+                      ['≠', '不等于'],
+                    ]
+                  : [
+                      ['+=', '增加'],
+                      ['-=', '减少'],
+                      ['=', '设为'],
+                    ]
+                ).map(([op, hint]) => ({ value: op, label: op, hint }))}
+                change={(op) => patch((m) => (m.op = op))}
+              />
               <input
                 type="number"
                 key={n.id}
@@ -137,7 +157,7 @@ export function Inspector({
         <div className="port-list">
           <div className="section-title">
             {isMulti(n.kind) ? '分支选项' : '连接到'}
-            {n.kind === 'random' && <small>每个分支等概率</small>}
+            {n.kind === 'random' && <small>每支 {Number((100 / n.ports.length).toFixed(1))}%</small>}
           </div>
           {n.ports.map((o, i) => (
             <div className="port-config" key={o.id}>
@@ -161,27 +181,24 @@ export function Inspector({
               ) : (
                 n.kind === 'condition' && <b>{o.label}</b>
               )}
-              <select
-                aria-label={'连接到 ' + o.label}
-                value={o.to ?? ''}
-                onChange={(e) => patch((m) => (m.ports[i].to = e.target.value || undefined))}
-              >
-                <option value="">未连接</option>
-                {p.nodes
-                  .filter((m) => m.kind !== 'start' && m.id !== n.id)
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.title || labels[m.kind]}
-                    </option>
-                  ))}
-              </select>
+              <TargetPicker
+                nodes={p.nodes}
+                source={n.id}
+                port={o}
+                change={(id) => patch((m) => (m.ports[i].to = id))}
+              />
             </div>
           ))}
           {isMulti(n.kind) && (
             <button
               className="secondary wide"
               onClick={() =>
-                patch((m) => m.ports.push({ id: uid(), label: '选项 ' + (m.ports.length + 1) }))
+                patch((m) =>
+                  m.ports.push({
+                    id: uid(),
+                    label: (m.kind === 'random' ? '分支 ' : '选项 ') + (m.ports.length + 1),
+                  }),
+                )
               }
             >
               <Plus size={15} />
@@ -189,6 +206,107 @@ export function Inspector({
             </button>
           )}
         </div>
+      )}
+      {n.kind !== 'start' && n.kind !== 'end' && (
+        <div className="risk-config">
+          <div className="section-title">
+            <Flag size={14} />
+            提前结局
+            {n.risk && (
+              <button title="取消提前结局" className="icon" onClick={() => patch((m) => delete m.risk)}>
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <Select
+            label="提前结局"
+            value={n.risk?.to ?? ''}
+            options={[
+              { value: '', label: '无提前结局' },
+              { value: ':new', label: '新建结局节点', icon: <Plus /> },
+              ...p.nodes
+                .filter((m) => m.kind === 'end')
+                .map((m) => ({
+                  value: m.id,
+                  label: m.title,
+                  icon: <Badge kind="end" />,
+                  hint: m.stage,
+                })),
+            ]}
+            search={p.nodes.filter((m) => m.kind === 'end').length > 5 ? '搜索结局' : undefined}
+            change={(id) => {
+              edit((q) => {
+                const item = q.nodes.find((m) => m.id === n.id)!
+                if (!id) {
+                  delete item.risk
+                  return
+                }
+                let to = id
+                if (id === ':new') {
+                  const end = block('end', n.position.x + 340, n.position.y + 160)
+                  while (
+                    q.nodes.some(
+                      (m) =>
+                        Math.abs(m.position.x - end.position.x) < 270 &&
+                        Math.abs(m.position.y - end.position.y) < 230,
+                    )
+                  )
+                    end.position.y += 180
+                  end.title = '意外结局'
+                  end.text = '你的故事在这里提前落幕。'
+                  end.stage = n.stage
+                  q.nodes.push(end)
+                  to = end.id
+                }
+                item.risk = { chance: item.risk?.chance ?? 10, to }
+              })
+            }}
+          />
+          {n.risk && (
+            <>
+              <label>
+                触发概率（%）
+                <input
+                  aria-label="触发概率"
+                  type="number"
+                  min="0.01"
+                  max="100"
+                  step="any"
+                  defaultValue={n.risk.chance}
+                  key={n.risk.to}
+                  onChange={(e) => {
+                    const v = e.target.valueAsNumber
+                    if (v > 0 && v <= 100) patch((m) => (m.risk!.chance = v), 'risk')
+                  }}
+                  onBlur={(e) => (e.target.value = String(n.risk!.chance))}
+                />
+              </label>
+              <small>每次离开此节点时判定一次，未触发则走原出口。</small>
+            </>
+          )}
+        </div>
+      )}
+      {['story', 'choice', 'end'].includes(n.kind) && (
+        <details className="brief">
+          <summary>对白与素材说明</summary>
+          <label>
+            说话人
+            <input
+              placeholder="留空使用节点名称"
+              maxLength={40}
+              value={n.speaker ?? ''}
+              onChange={(e) => patch((m) => (m.speaker = e.target.value), 'speaker')}
+            />
+          </label>
+          <label>
+            场景描述
+            <input
+              placeholder="地点、光线、氛围等，供生成素材使用"
+              value={n.visual ?? ''}
+              onChange={(e) => patch((m) => (m.visual = e.target.value), 'visual')}
+            />
+          </label>
+        </details>
       )}
       {n.kind !== 'start' && (
         <div className="row actions">
@@ -264,6 +382,7 @@ export function Player({ p, onStep }: { p: Project; onStep: (id: string) => void
         {n.title}
         <small>第 {steps.length} 步</small>
       </div>
+      {(n.stage || n.speaker) && <p>{[n.stage, n.speaker].filter(Boolean).join(' · ')}</p>}
       <p className="narration">
         {n.kind === 'start'
           ? p.name

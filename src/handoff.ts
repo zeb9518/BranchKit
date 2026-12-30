@@ -1,0 +1,77 @@
+import { labels, isLogic, type Project } from './graph.ts'
+
+export function assets(p: Project) {
+  const entries: { kind: 'background' | 'portrait'; path: string; nodes: string[]; prompt: string }[] =
+    []
+  const cast = new Map<string, string[]>()
+  for (const n of p.nodes) {
+    if (!['story', 'choice', 'end'].includes(n.kind)) continue
+    const context = [p.name, p.genre, n.stage, n.title].filter(Boolean).join(' · ')
+    entries.push({
+      kind: 'background',
+      path: 'assets/bg-' + n.id + '.webp',
+      nodes: [n.id],
+      prompt:
+        context +
+        '。' +
+        (n.visual?.trim() || n.text) +
+        '。竖屏 9:16 场景，中央留出对白区域，无文字和界面。',
+    })
+    const speaker = n.speaker?.trim()
+    if (speaker) cast.set(speaker, [...(cast.get(speaker) ?? []), n.id])
+  }
+  for (const [speaker, nodes] of cast)
+    entries.push({
+      kind: 'portrait',
+      nodes,
+      path: 'assets/portrait-' + nodes[0] + '.webp',
+      prompt:
+        p.name +
+        ' · ' +
+        p.genre +
+        '，' +
+        speaker +
+        '。正方形角色头像，面部居中，造型与其他场景保持一致，无文字。',
+    })
+  return entries
+}
+
+export function script(p: Project) {
+  const names = new Map(p.nodes.map((n) => [n.id, n.title + ' (' + n.id + ')']))
+  const lines = [
+    '# ' + p.name,
+    p.genre,
+    '## 初始变量',
+    ...p.variables.map((v) => '- ' + v.name + ' = ' + v.value),
+    '## 事件与分支',
+  ]
+  for (const n of p.nodes) {
+    lines.push('### ' + [n.stage, labels[n.kind], names.get(n.id)].filter(Boolean).join(' · '))
+    if (n.text) lines.push((n.speaker ? n.speaker + '：' : '') + n.text)
+    if (n.visual) lines.push('场景说明 · ' + n.visual)
+    if (isLogic(n.kind))
+      lines.push(
+        '变量 · ' + p.variables.find((v) => v.id === n.variable)?.name + ' ' + n.op + ' ' + n.value,
+      )
+    if (n.risk)
+      lines.push('- 提前结局 ' + n.risk.chance + '% → ' + names.get(n.risk.to) + '，否则按以下出口继续')
+    for (const o of n.ports)
+      lines.push(
+        '- ' +
+          o.label +
+          (n.kind === 'random' ? ' (1/' + n.ports.length + ')' : '') +
+          ' → ' +
+          names.get(o.to!),
+      )
+  }
+  return lines.join('\n\n') + '\n'
+}
+export const guide = `# 从剧本制作抖音互动作品
+
+1. 打开 preview.html 测试对话。script.md 列出分区、事件、变量和出口。story.json 包含结构化剧本，保留节点 ID，按连线推进。
+2. 请素材生成 Agent 按 assets.json 的 prompt 逐项生成有使用权的原创素材。相同说话人共用头像。按 path 放入 source 目录，保留 assets 子目录。缺图可用纯文字预览。
+3. 在 BranchKit 仓库运行 pnpm doubridge <解压后的目录>。脚本在新目录调用官方 CLI 的 template 准备 SDK，接入已有素材，执行 check 和 pack。需要已安装并登录的 douyin-interact-bridge-cli。
+4. 用抖音互动创作 Skill 对照剧本和分支调整生成工程，在真机检查安全区、交互、素材与结局。改动后重新执行官方 check 和 pack。未经授权不上传或投稿。
+
+创作指引 https://creator.douyin.com/doubridge/portal/guide
+`

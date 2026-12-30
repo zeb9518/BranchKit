@@ -1,9 +1,19 @@
+import { freeName } from './projectFile.ts'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { demo, type Project } from './graph.ts'
+import { example, type Project } from './graph.ts'
 
 type State = {
+  revision: number
+  pendingEdits: Record<string, number>
+  bases: Record<string, Record<string, { origin: string; rev: string; digest: string }>>
   projects: Project[]
+  trash: Project[]
+  discard: (id: string) => void
+  restore: (id: string) => void
+  purge: (id: string) => void
+  rename: (id: string, name: string, genre: string) => void
+  receive: (projects: Project[]) => void
   active: string
   snapping: boolean
   toggleSnap: () => void
@@ -13,13 +23,18 @@ type State = {
   switchTo: (id: string, add?: Project) => void
   travel: (undo: boolean) => void
 }
-const a = demo()
+const a = example()
 let lastGroup = '',
   lastEdit = 0
+function pending(s: State, id: string) {
+  return { ...s.pendingEdits, [id]: Date.now() }
+}
 function replace(s: State, p: Project) {
   return s.projects.map((old) => (old.id === p.id ? p : old))
 }
-const storage = createJSONStorage<Pick<State, 'projects' | 'active' | 'snapping'>>(() => ({
+const storage = createJSONStorage<
+  Pick<State, 'projects' | 'pendingEdits' | 'bases' | 'trash' | 'active' | 'snapping'>
+>(() => ({
   getItem: (key) => localStorage.getItem(key),
   setItem: (key, value) => {
     try {
@@ -34,8 +49,63 @@ const storage = createJSONStorage<Pick<State, 'projects' | 'active' | 'snapping'
 export const useStudio = create<State>()(
   persist(
     (set) => ({
-      projects: [a, demo(true)],
+      revision: 0,
+      pendingEdits: {},
+      bases: {},
+      projects: [a, example(true)],
       active: a.id,
+      trash: [],
+      discard: (id) =>
+        set((s) => {
+          const p = s.projects.find((q) => q.id === id)
+          if (!p) return s
+          const projects = s.projects.filter((q) => q.id !== id)
+          const pendingEdits = { ...s.pendingEdits }
+          delete pendingEdits[id]
+          lastGroup = ''
+          return {
+            projects,
+            pendingEdits,
+            trash: [p, ...s.trash],
+            ...(id === s.active ? { active: projects[0]?.id ?? '', past: [], future: [] } : {}),
+          }
+        }),
+      purge: (id) => set((s) => ({ trash: s.trash.filter((q) => q.id !== id) })),
+      restore: (id) =>
+        set((s) => {
+          const p = s.trash.find((q) => q.id === id)
+          if (!p) return s
+          return {
+            pendingEdits: pending(s, id),
+            projects: [{ ...p, name: freeName(s.projects, p.name) }, ...s.projects],
+            trash: s.trash.filter((q) => q.id !== id),
+            active: s.active || id,
+          }
+        }),
+      rename: (id, name, genre) =>
+        set((s) => {
+          const old = s.projects.find((p) => p.id === id)
+          if (!old || (old.name === name && old.genre === genre)) return s
+          const rename = (q: Project) => (q.id === id ? { ...q, name, genre } : q)
+          return {
+            projects: s.projects.map(rename),
+            pendingEdits: pending(s, id),
+            past: s.past.map(rename),
+            future: s.future.map(rename),
+          }
+        }),
+      receive: (incoming) =>
+        set((s) => {
+          const projects = [...s.projects]
+          const pendingEdits = { ...s.pendingEdits }
+          for (const p of incoming) {
+            if ([...projects, ...s.trash].some((q) => q.id === p.id)) continue
+            pendingEdits[p.id] = Date.now()
+            projects.unshift({ ...p, name: freeName(projects, p.name) })
+          }
+          if (projects.length === s.projects.length) return s
+          return { projects, pendingEdits, active: s.active || projects[0]?.id || '' }
+        }),
       snapping: true,
       toggleSnap: () => set((s) => ({ snapping: !s.snapping })),
       past: [],
@@ -45,11 +115,13 @@ export const useStudio = create<State>()(
           const current = s.projects.find((p) => p.id === s.active)!
           const p = structuredClone(current)
           fn(p)
+          if (JSON.stringify(p) === JSON.stringify(current)) return s
           const merge = group && group === lastGroup && Date.now() - lastEdit < 600
           lastGroup = group ?? ''
           lastEdit = Date.now()
           return {
             projects: replace(s, p),
+            pendingEdits: pending(s, p.id),
             past: merge ? s.past : [...s.past.slice(-49), current],
             future: [],
           }
@@ -57,7 +129,13 @@ export const useStudio = create<State>()(
       switchTo: (id, add) =>
         set((s) => {
           lastGroup = ''
-          return { projects: add ? [add, ...s.projects] : s.projects, active: id, past: [], future: [] }
+          return {
+            pendingEdits: add ? pending(s, add.id) : s.pendingEdits,
+            projects: add ? [add, ...s.projects] : s.projects,
+            active: id,
+            past: [],
+            future: [],
+          }
         }),
       travel: (undo) =>
         set((s) => {
@@ -68,6 +146,7 @@ export const useStudio = create<State>()(
           const current = s.projects.find((n) => n.id === s.active)!
           return {
             projects: replace(s, p),
+            pendingEdits: pending(s, p.id),
             past: undo ? list.slice(0, -1) : [...s.past, current],
             future: undo ? [...s.future, current] : list.slice(0, -1),
           }
@@ -76,7 +155,14 @@ export const useStudio = create<State>()(
     {
       name: 'branchkit.workspace.v1',
       storage,
-      partialize: ({ projects, active, snapping }) => ({ projects, active, snapping }),
+      partialize: ({ projects, trash, active, snapping, bases, pendingEdits }) => ({
+        pendingEdits,
+        projects,
+        trash,
+        active,
+        snapping,
+        bases,
+      }),
     },
   ),
 )

@@ -59,7 +59,7 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
   const update = useUpdateNodeInternals()
   useEffect(() => {
     update(id)
-  }, [id, n.ports.length, n.text, update])
+  }, [id, n.ports.length, n.risk?.to, n.text, update])
   function quick(e: React.MouseEvent<HTMLDivElement>, port: string) {
     e.stopPropagation()
     const r = e.currentTarget.getBoundingClientRect()
@@ -145,6 +145,13 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
           </b>
         </div>
       )}
+      {n.risk && (
+        <div className="branch risk">
+          <Flag size={14} />
+          提前结局 · {n.risk.chance}%
+          <Handle position={Position.Right} type="source" id={'risk:' + id} isConnectable={false} />
+        </div>
+      )}
       {n.ports.length === 1 && outlet(0)}
       {isMulti(n.kind) && (
         <Handle
@@ -166,17 +173,19 @@ export function Link(props: EdgeProps) {
   return (
     <>
       <BaseEdge id={props.id} path={path} interactionWidth={24} style={props.style} />
-      <EdgeLabelRenderer>
-        <button
-          data-edge={props.id}
-          title="在线上插入节点"
-          className={'insert nodrag nopan ' + (props.data?.hint ? 'hint' : '')}
-          style={{ transform: 'translate(-50%, -50%) translate(' + x + 'px,' + y + 'px)' }}
-          onClick={props.data?.click as () => void}
-        >
-          <Plus size={14} />
-        </button>
-      </EdgeLabelRenderer>
+      {!props.id.startsWith('risk:') && (
+        <EdgeLabelRenderer>
+          <button
+            data-edge={props.id}
+            title="在线上插入节点"
+            className={'insert nodrag nopan ' + (props.data?.hint ? 'hint' : '')}
+            style={{ transform: 'translate(-50%, -50%) translate(' + x + 'px,' + y + 'px)' }}
+            onClick={props.data?.click as () => void}
+          >
+            <Plus size={14} />
+          </button>
+        </EdgeLabelRenderer>
+      )}
     </>
   )
 }

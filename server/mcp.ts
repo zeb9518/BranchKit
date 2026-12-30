@@ -1,0 +1,172 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { z } from 'zod'
+import { writeFileSync } from 'node:fs'
+import { resolve, join } from 'node:path'
+import { library } from './library.ts'
+import { bundle } from './runtime.ts'
+import { block, blank, layout, validate, advance, initial, uid, type Project } from '../src/graph.ts'
+import {
+  extras,
+  id,
+  kindSchema,
+  variableSchema,
+  parseFile,
+  toFile,
+  playable,
+} from '../src/projectFile.ts'
+import { offline, sourceZip } from '../src/doubridge.ts'
+import { assets, script } from '../src/handoff.ts'
+
+const root = resolve(import.meta.dirname, '..')
+const db = library(root)
+const server = new McpServer({ name: 'branchkit', version: '1.0.0' })
+const projectId = { projectId: id }
+function get(key: string) {
+  const p = db.all().find((p) => p.id === key)
+  if (!p) throw Error('未找到项目。请先打开本地编辑器或创建项目。')
+  return p
+}
+function result(value: unknown) {
+  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }
+}
+function info(p: Project) {
+  return {
+    projectId: p.id,
+    name: p.name,
+    genre: p.genre,
+    nodes: p.nodes.length,
+    endings: p.nodes.filter((n) => n.kind === 'end').length,
+  }
+}
+server.registerTool(
+  'branchkit_list',
+  { description: '列出本地项目和待接收项目，不包含回收站。', inputSchema: {} },
+  () => result(db.all().map(info)),
+)
+server.registerTool(
+  'branchkit_get',
+  { description: '读取可继续编辑的项目 JSON，包含便签。', inputSchema: projectId },
+  ({ projectId }) => result(toFile(get(projectId))),
+)
+server.registerTool(
+  'branchkit_import',
+  {
+    description: '导入 BranchKit Studio JSON 字符串为独立副本，可含草稿。',
+    inputSchema: { json: z.string().max(1500000) },
+  },
+  ({ json }) => result(info(db.enqueue(parseFile(JSON.parse(json))))),
+)
+const scene = z.strictObject({
+  id,
+  kind: kindSchema,
+  title: z.string(),
+  text: z.string().optional(),
+  ...extras,
+  variable: id.optional(),
+  op: z.string().optional(),
+  value: z.number().optional(),
+  ports: z
+    .array(z.strictObject({ label: z.string().optional(), to: id }))
+    .max(256)
+    .optional(),
+})
+server.registerTool(
+  'branchkit_create',
+  {
+    description:
+      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，choice/random 至少两个，end 零个。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。',
+    inputSchema: {
+      name: z.string().trim().min(1).max(32),
+      genre: z.string().max(16).default(''),
+      variables: z.array(variableSchema).default([]),
+      nodes: z.array(scene).min(2).max(2000).optional(),
+    },
+  },
+  ({ name, genre, variables, nodes }) => {
+    const p = blank(name, genre)
+    p.variables = variables
+    if (nodes)
+      p.nodes = nodes.map(({ ports, ...data }) => {
+        const base = block(data.kind, 0, 0)
+        return {
+          ...base,
+          ...data,
+          ports: (ports ?? []).map((o, i) => ({
+            id: uid(),
+            label: o.label ?? base.ports[i]?.label ?? '分支 ' + (i + 1),
+            to: o.to,
+          })),
+        }
+      })
+    const checked = playable(p)
+    layout(checked)
+    return result(info(db.enqueue(checked)))
+  },
+)
+server.registerTool(
+  'branchkit_validate',
+  { description: '校验开始节点、分支、结局、变量、循环和可达性。', inputSchema: projectId },
+  ({ projectId }) => result(validate(get(projectId))),
+)
+server.registerTool(
+  'branchkit_play',
+  {
+    description:
+      '按选项序号（从 1 开始）执行剧情，遇到未提供的选择时暂停。draws 为每次随机或提前结局判定的 [0,1) 样本。',
+    inputSchema: {
+      ...projectId,
+      choices: z.array(z.number().int().positive()).default([]),
+      draws: z.array(z.number().min(0).lt(1)).default([]),
+    },
+  },
+  ({ projectId, choices, draws }) => {
+    const p = playable(get(projectId))
+    const trace = []
+    let step = initial(p)
+    for (let i = 0; i < p.nodes.length; i++) {
+      const n = p.nodes.find((n) => n.id === step.id)!
+      trace.push({ id: n.id, title: n.title, note: step.note })
+      if (n.kind === 'end' || (n.kind === 'choice' && !choices.length))
+        return result({ trace, values: step.values, text: n.text, options: n.ports.map((o) => o.label) })
+      const choice = n.kind === 'choice' ? n.ports[choices.shift()! - 1]?.id : undefined
+      step = advance(p, step, choice, () => draws.shift() ?? Math.random())
+    }
+    throw Error('超过最大步数')
+  },
+)
+server.registerTool(
+  'branchkit_assets',
+  { description: '读取可玩项目的剧本和素材任务，按 path 交给素材生成工具。', inputSchema: projectId },
+  ({ projectId }) => {
+    const p = playable(get(projectId))
+    return result({ script: script(p), assets: assets(p) })
+  },
+)
+server.registerTool(
+  'branchkit_export',
+  {
+    description:
+      '导出到本地新文件。handoff 包含剧本、素材任务和源工程。doubridge 是待官方工具处理的源工程。',
+    inputSchema: { ...projectId, format: z.enum(['json', 'html', 'handoff', 'doubridge']) },
+  },
+  ({ projectId, format }) => {
+    const p = get(projectId)
+    const suffix = {
+      json: 'branchkit.json',
+      html: 'html',
+      handoff: 'production.zip',
+      doubridge: 'doubridge.zip',
+    }[format]
+    const path = join(db.exportsDir, uid() + '.' + suffix)
+    const file =
+      format === 'json'
+        ? JSON.stringify(toFile(p), null, 2)
+        : format === 'html'
+          ? offline(p, bundle(root))
+          : sourceZip(p, bundle(root), format === 'handoff')
+    writeFileSync(path, file, { flag: 'wx', mode: 0o600 })
+    return result({ path, format })
+  },
+)
+await server.connect(new StdioServerTransport())

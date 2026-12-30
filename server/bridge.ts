@@ -1,0 +1,72 @@
+import { cloud } from './cloud.ts'
+import type { Plugin } from 'vite'
+import { library } from './library.ts'
+import { projectSchema } from '../src/projectFile.ts'
+import { bundle } from './runtime.ts'
+import { z } from 'zod'
+export function bridge(): Plugin {
+  const id = 'virtual:branchkit-canvas'
+  let root = ''
+  return {
+    name: 'branchkit-local',
+    configResolved(config) {
+      root = config.root
+    },
+    resolveId(name) {
+      if (name === id) return '\0' + id
+    },
+    load(name) {
+      if (name === '\0' + id) {
+        this.addWatchFile(root + '/src/canvas.ts')
+        this.addWatchFile(root + '/src/graph.ts')
+        return 'export default ' + JSON.stringify(bundle(root))
+      }
+    },
+    configureServer(server) {
+      const db = library(root)
+      const handle = cloud(db.home)
+      server.middlewares.use('/__branchkit', (req, res, next) => {
+        if (req.url !== '/local' && req.url !== '/cloud') {
+          next()
+          return
+        }
+        const host = req.headers.host || ''
+        res.setHeader('Cache-Control', 'no-store')
+        res.setHeader('Content-Type', 'application/json')
+        if (
+          !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') ||
+          !/^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(host) ||
+          req.headers.origin !== 'http://' + host ||
+          req.headers['content-type'] !== 'application/json' ||
+          req.method !== 'POST'
+        ) {
+          res.statusCode = 403
+          res.end('{}')
+          return
+        }
+        let raw = ''
+        req.setEncoding('utf8')
+        req.on('data', (s) => {
+          if (raw.length < 6500000) raw += s
+        })
+        req.on('end', async () => {
+          try {
+            if (raw.length >= 6500000) throw Error()
+            if (req.url === '/cloud') {
+              res.end(JSON.stringify(await handle(JSON.parse(raw))))
+              return
+            }
+            const { projects } = z
+              .strictObject({ projects: z.array(projectSchema).optional() })
+              .parse(JSON.parse(raw))
+            if (projects) db.update(projects)
+            res.end(JSON.stringify(db.incoming()))
+          } catch {
+            res.statusCode = 400
+            res.end('{}')
+          }
+        })
+      })
+    },
+  }
+}

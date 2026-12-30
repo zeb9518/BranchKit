@@ -8,21 +8,31 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "mcp": "node --experimental-strip-types server/mcp.ts",
+    "doubridge": "node --experimental-strip-types server/pack.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@xyflow/react": "^12.10.0",
+    "ali-oss": "^6.23.0",
+    "cos-nodejs-sdk-v5": "^3.0.0",
+    "fflate": "^0.8.4",
     "lucide-react": "^0.562.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "zod": "^4.6.7",
     "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "@types/ali-oss": "^6.23.5",
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
+    "esbuild": "^0.28.2",
+    "nock": "^15.0.7",
     "prettier": "^3.10.3",
     "typescript": "^5.9.0",
     "vite": "^7.3.0"
