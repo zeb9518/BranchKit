@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, demo, initial, validate, layout, width } from '../src/graph.ts'
-import { parseFile, playable, toFile } from '../src/projectFile.ts'
-import { offline, sourceZip } from '../src/doubridge.ts'
-import { assets } from '../src/handoff.ts'
+import { advance, demo, initial, validate, layout, width } from '../src/domain/graph.ts'
+import { parseFile, playable, toFile } from '../src/domain/projectFile.ts'
+import { offline, sourceZip } from '../src/export/doubridge.ts'
+import { assets } from '../src/export/handoff.ts'
 import { unzipSync, strFromU8 } from 'fflate'
 test('风险只影响经过该事件的路线，临界值按原路径前进', () => {
   const p = demo(true)

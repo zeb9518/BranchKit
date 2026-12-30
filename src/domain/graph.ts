@@ -17,6 +17,7 @@ export type Block = {
   title: string
   text: string
   stage?: string
+  timing?: { mode: 'manual' | 'skip' | 'auto' } | { mode: 'timed'; seconds: number }
   speaker?: string
   visual?: string
   risk?: { chance: number; to: string }
@@ -135,7 +136,11 @@ export function demo(life = false): Project {
     ? ['冒险进山补拍作品', '参加面试', '独立接单']
     : ['出示引荐信', '参加入门试炼', '独自下山修行']
   a.ports[0].to = b.id
-  b.ports = [c, d, e].map((n, i) => ({ id: uid(), label: choices[i], to: n.id }))
+  b.ports = [c, d, e].map((n, i) => ({
+    id: uid(),
+    label: choices[i],
+    to: n.id,
+  }))
   c.ports[0].to = f.id
   d.ports[0].to = f.id
   d.ports[1].to = g.id
@@ -238,10 +243,14 @@ export function advance(p: Project, s: Step, choice?: string, draw = Math.random
   if (isMulti(n.kind)) note = port?.label
   if (n.kind === 'condition') {
     const yes = (
-      { '≥': x >= v, '>': x > v, '=': x === v, '≤': x <= v, '<': x < v, '≠': x !== v } as Record<
-        string,
-        boolean
-      >
+      {
+        '≥': x >= v,
+        '>': x > v,
+        '=': x === v,
+        '≤': x <= v,
+        '<': x < v,
+        '≠': x !== v,
+      } as Record<string, boolean>
     )[n.op]
     port = n.ports[yes ? 0 : 1]
     note = name + ' ' + x + ' ' + n.op + ' ' + v + ' · ' + port.label

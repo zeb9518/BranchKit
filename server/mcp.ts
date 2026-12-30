@@ -5,7 +5,16 @@ import { writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { library } from './library.ts'
 import { bundle } from './runtime.ts'
-import { block, blank, layout, validate, advance, initial, uid, type Project } from '../src/graph.ts'
+import {
+  block,
+  blank,
+  layout,
+  validate,
+  advance,
+  initial,
+  uid,
+  type Project,
+} from '../src/domain/graph.ts'
 import {
   extras,
   id,
@@ -14,9 +23,9 @@ import {
   parseFile,
   toFile,
   playable,
-} from '../src/projectFile.ts'
-import { offline, sourceZip } from '../src/doubridge.ts'
-import { assets, script } from '../src/handoff.ts'
+} from '../src/domain/projectFile.ts'
+import { offline, sourceZip } from '../src/export/doubridge.ts'
+import { assets, script } from '../src/export/handoff.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const db = library(root)
@@ -46,7 +55,10 @@ server.registerTool(
 )
 server.registerTool(
   'branchkit_get',
-  { description: '读取可继续编辑的项目 JSON，包含便签。', inputSchema: projectId },
+  {
+    description: '读取可继续编辑的项目 JSON，包含便签。',
+    inputSchema: projectId,
+  },
   ({ projectId }) => result(toFile(get(projectId))),
 )
 server.registerTool(
@@ -75,7 +87,7 @@ server.registerTool(
   'branchkit_create',
   {
     description:
-      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，choice/random 至少两个，end 零个。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。',
+      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，choice/random 至少两个，end 零个。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。story 的 timing.mode 可选 auto（默认按字数）、timed（timing.seconds 为 0.5–300 秒）、manual、skip。多条支线可指向同一个后续节点汇合。',
     inputSchema: {
       name: z.string().trim().min(1).max(32),
       genre: z.string().max(16).default(''),
@@ -106,7 +118,10 @@ server.registerTool(
 )
 server.registerTool(
   'branchkit_validate',
-  { description: '校验开始节点、分支、结局、变量、循环和可达性。', inputSchema: projectId },
+  {
+    description: '校验开始节点、分支、结局、变量、循环和可达性。',
+    inputSchema: projectId,
+  },
   ({ projectId }) => result(validate(get(projectId))),
 )
 server.registerTool(
@@ -128,7 +143,12 @@ server.registerTool(
       const n = p.nodes.find((n) => n.id === step.id)!
       trace.push({ id: n.id, title: n.title, note: step.note })
       if (n.kind === 'end' || (n.kind === 'choice' && !choices.length))
-        return result({ trace, values: step.values, text: n.text, options: n.ports.map((o) => o.label) })
+        return result({
+          trace,
+          values: step.values,
+          text: n.text,
+          options: n.ports.map((o) => o.label),
+        })
       const choice = n.kind === 'choice' ? n.ports[choices.shift()! - 1]?.id : undefined
       step = advance(p, step, choice, () => draws.shift() ?? Math.random())
     }
@@ -137,7 +157,10 @@ server.registerTool(
 )
 server.registerTool(
   'branchkit_assets',
-  { description: '读取可玩项目的剧本和素材任务，按 path 交给素材生成工具。', inputSchema: projectId },
+  {
+    description: '读取可玩项目的剧本和素材任务，按 path 交给素材生成工具。',
+    inputSchema: projectId,
+  },
   ({ projectId }) => {
     const p = playable(get(projectId))
     return result({ script: script(p), assets: assets(p) })
@@ -148,7 +171,10 @@ server.registerTool(
   {
     description:
       '导出到本地新文件。handoff 包含剧本、素材任务和源工程。doubridge 是待官方工具处理的源工程。',
-    inputSchema: { ...projectId, format: z.enum(['json', 'html', 'handoff', 'doubridge']) },
+    inputSchema: {
+      ...projectId,
+      format: z.enum(['json', 'html', 'handoff', 'doubridge']),
+    },
   },
   ({ projectId, format }) => {
     const p = get(projectId)

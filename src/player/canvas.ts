@@ -1,4 +1,5 @@
-import { advance, initial, type Project, type Step } from './graph.ts'
+import { duration, readingTimer, toScene } from './playback.ts'
+import { initial, type Project, type Step } from '../domain/graph.ts'
 
 // Single-canvas player shared by the editor preview and the exported H5.
 type Rect = { left: number; top: number; right: number; bottom: number }
@@ -42,19 +43,17 @@ let state: Step = initial(project),
   area: Area | undefined
 let hits: { x: number; y: number; w: number; h: number; run: () => void }[] = []
 let error = false
+const timer = readingTimer()
 function progress(choice?: string) {
   try {
-    for (let i = 0; i <= project.nodes.length; i++) {
-      state = advance(project, state, choice)
-      const n = index.get(state.id)!
-      if (['story', 'choice', 'end'].includes(n.kind)) return
-    }
-    throw Error()
+    const route = toScene(project, state, choice)
+    state = route[route.length - 1]
   } catch {
     error = true
   }
 }
 function start() {
+  timer.clear()
   error = false
   previous = ''
   page = 0
@@ -101,6 +100,7 @@ function draw() {
   const W = window.innerWidth,
     H = window.innerHeight,
     dpr = Math.min(window.devicePixelRatio || 1, 3)
+  if (!W || !H) return
   canvas.width = Math.round(W * dpr)
   canvas.height = Math.round(H * dpr)
   canvas.style.width = W + 'px'
@@ -212,6 +212,17 @@ function draw() {
     Math.min(page, chunks - 1) * capacity,
     (Math.min(page, chunks - 1) + 1) * capacity,
   )
+  const seconds = error ? 0 : duration(n, content.join(''))
+  if (seconds && onLast) options[0].label = '跳过等待 · ' + seconds + ' 秒'
+  timer.update(state.id + ':' + page, seconds, !visible || document.hidden, () => {
+    if (!onLast) page++
+    else {
+      previous = ''
+      page = 0
+      progress()
+    }
+    draw()
+  })
   const bubbleH = content.length * lineHeight + 38
   const available = Math.max(2, Math.floor((h - 180 - bubbleH) / 64))
   const slots = options.length <= available ? available : available - 1
@@ -302,15 +313,25 @@ canvas.addEventListener('pointerup', (e) => {
   }
 })
 start()
+if (host.phonePreview) {
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent || event.data !== 'branchkit:restart') return
+    start()
+    draw()
+  })
+  // A newly mounted iframe can initially report a zero-size viewport.
+  new ResizeObserver(() => draw()).observe(document.documentElement)
+}
 sdk?.watchSafeArea?.((next) => {
   area = next
   draw()
 })
 sdk?.onLifecycleChange?.((s) => {
   visible = s.visible !== false
-  if (visible) draw()
+  draw()
 })
 sdk?.onWindowResize?.(draw)
+document.addEventListener('visibilitychange', draw)
 window.addEventListener('resize', draw)
 draw()
 ready?.()

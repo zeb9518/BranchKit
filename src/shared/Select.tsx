@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Search, Unplug } from 'lucide-react'
-export type Option = { value: string; label: string; icon?: ReactNode; hint?: string; title?: string }
+export type Option = {
+  value: string
+  label: string
+  icon?: ReactNode
+  hint?: string
+  title?: string
+}
 
 export function Select({
   label,

@@ -1,7 +1,7 @@
-import { freeName } from './projectFile.ts'
+import { freeName } from '../domain/projectFile.ts'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { example, type Project } from './graph.ts'
+import { example, type Project } from '../domain/graph.ts'
 
 type State = {
   revision: number
@@ -104,7 +104,11 @@ export const useStudio = create<State>()(
             projects.unshift({ ...p, name: freeName(projects, p.name) })
           }
           if (projects.length === s.projects.length) return s
-          return { projects, pendingEdits, active: s.active || projects[0]?.id || '' }
+          return {
+            projects,
+            pendingEdits,
+            active: s.active || projects[0]?.id || '',
+          }
         }),
       snapping: true,
       toggleSnap: () => set((s) => ({ snapping: !s.snapping })),

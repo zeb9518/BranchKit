@@ -1,7 +1,8 @@
+import { credentialVault, CredentialError } from './credentials.ts'
 import { z } from 'zod'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { checkedBucket, CloudFailure, explainFailure } from './cloudErrors.ts'
 import { synchronize, requestSchema, type Bucket } from './revisions.ts'
 
@@ -57,8 +58,20 @@ async function storage(c: Settings): Promise<Bucket> {
         let Marker = ''
         const out: string[] = []
         do {
-          const page = await client.getBucket({ ...opt, Prefix: prefix, Marker, MaxKeys: 1000 })
-          out.push(...keys((page.Contents ?? []).map((r) => ({ key: r.Key, size: Number(r.Size) }))))
+          const page = await client.getBucket({
+            ...opt,
+            Prefix: prefix,
+            Marker,
+            MaxKeys: 1000,
+          })
+          out.push(
+            ...keys(
+              (page.Contents ?? []).map((r) => ({
+                key: r.Key,
+                size: Number(r.Size),
+              })),
+            ),
+          )
           if (String(page.IsTruncated) !== 'true') break
           if (!page.NextMarker || page.NextMarker === Marker) throw Error('invalid pagination')
           Marker = page.NextMarker
@@ -107,28 +120,54 @@ async function storage(c: Settings): Promise<Bucket> {
     },
     async put(k, data) {
       await client.put(prefix + k, Buffer.from(data), {
-        headers: { 'Content-Type': 'application/json', 'x-oss-object-acl': 'private' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-oss-object-acl': 'private',
+        },
       })
     },
   }
 }
-export function cloud(home: string, connect = storage) {
-  const path = join(home, 'cloud.json')
+export function cloud(home: string, connect = storage, vault = credentialVault(home)) {
+  const legacy = join(home, 'cloud.json')
   let current: Settings | undefined
-  if (existsSync(path)) current = settings.parse(JSON.parse(readFileSync(path, 'utf8')))
+  let loadError: string | undefined
+  try {
+    if (vault.exists()) {
+      current = settings.parse(vault.load())
+    } else if (existsSync(legacy)) {
+      const old = settings.parse(JSON.parse(readFileSync(legacy, 'utf8')))
+      vault.save(old)
+      current = old
+    }
+    if (current) rmSync(legacy, { force: true })
+  } catch {
+    loadError = existsSync(legacy)
+      ? '旧版明文配置迁移未完成，原文件已保留。请检查钥匙串及文件权限。'
+      : '无法解密本机配置。请检查钥匙串或重新填写云存储配置。'
+  }
   function save(c: Settings) {
-    if (c.remember) {
-      const tmp = path + '.' + randomUUID()
-      writeFileSync(tmp, JSON.stringify(c), { mode: 0o600, flag: 'wx' })
-      renameSync(tmp, path)
-    } else if (current?.remember) rmSync(path, { force: true })
+    if (c.remember) vault.save(c)
+    else if (current?.remember) vault.forget()
+    rmSync(legacy, { force: true })
     current = c
+    loadError = undefined
     return status()
   }
   function status() {
     if (!current) return { config: null }
     const { provider, bucket, region, prefix, remember, paused } = current
-    return { config: { provider, bucket, region, prefix, remember, paused, target: target(current) } }
+    return {
+      config: {
+        provider,
+        bucket,
+        region,
+        prefix,
+        remember,
+        paused,
+        target: target(current),
+      },
+    }
   }
   const open = (c: Settings) => checkedBucket(c, () => connect(c))
   let lastFailure: string | undefined
@@ -142,14 +181,22 @@ export function cloud(home: string, connect = storage) {
         binding: z.string().optional(),
       })
       .parse(input)
-    if (action === 'status') return lastFailure ? { ...status(), lastFailure } : status()
+    if (action === 'status')
+      return loadError
+        ? { ...status(), loadError }
+        : lastFailure
+          ? { ...status(), lastFailure }
+          : status()
     if (busy) return { error: '同步进行中，请稍后重试' }
     busy = true
     lastFailure = undefined
     let checkingProjects = false
     try {
       if (action !== 'save' && action !== 'test') {
-        if (!current) return { error: '本机未保存连接。若开发服务已重启，未记住的密钥需要重新填写。' }
+        if (!current)
+          return {
+            error: '本机未保存连接。若开发服务已重启，未记住的密钥需要重新填写。',
+          }
         if (target(current) !== binding) return { error: '存储桶配置已变更，请刷新后重试。' }
         if (action === 'disconnect') return save({ ...current, paused: true })
         if (action === 'reconnect') {
@@ -158,7 +205,8 @@ export function cloud(home: string, connect = storage) {
         }
         if (action === 'forget') {
           if (!current.paused) return { error: '请先断开连接，再忘记配置。' }
-          rmSync(path, { force: true })
+          if (current.remember) vault.forget()
+          rmSync(legacy, { force: true })
           current = undefined
           return status()
         }
@@ -178,7 +226,9 @@ export function cloud(home: string, connect = storage) {
       return save({ ...c, paused: false })
     } catch (e) {
       lastFailure =
-        e instanceof CloudFailure ? e.message : explainFailure(e, checkingProjects ? 'sync' : 'local')
+        e instanceof CloudFailure || e instanceof CredentialError
+          ? e.message
+          : explainFailure(e, checkingProjects ? 'sync' : 'local')
       return { error: lastFailure }
     } finally {
       busy = false

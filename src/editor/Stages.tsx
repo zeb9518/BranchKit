@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { PanelsTopLeft, X } from 'lucide-react'
-import { height, width, type Block, type Point } from './graph'
-import { useStudio } from './store'
+import { height, width, type Block, type Point } from '../domain/graph'
+import { useStudio } from '../workspace/store'
 
 export function regions(
   nodes: Block[],

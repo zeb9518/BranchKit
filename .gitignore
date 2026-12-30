@@ -4,3 +4,6 @@ dist/
 *.local
 test-results/
 playwright-report/
+
+# Local encrypted cloud configuration
+/.branchkit-local/

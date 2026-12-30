@@ -1,6 +1,8 @@
-import { SettingsButton } from './Settings'
-import { Phone } from './Phone'
-import { useState, useRef, useLayoutEffect } from 'react'
+import { useModal } from '../shared/useModal'
+import { ProjectFields, projectFromForm } from './ProjectFields'
+import { SettingsButton } from '../settings/Settings'
+import { Phone } from '../player/Phone'
+import { useState, useRef } from 'react'
 import {
   Plus,
   Trash2,
@@ -20,10 +22,10 @@ import {
   ChevronLeft,
   Workflow,
 } from 'lucide-react'
-import { outputs, blank, uid, type Project, width, height, validate } from './graph'
-import { freeName, parseFile, toFile } from './projectFile'
-import { useStudio } from './store'
-import { offline, sourceZip } from './doubridge'
+import { outputs, uid, type Project, width, height, validate } from '../domain/graph'
+import { freeName, parseFile, toFile } from '../domain/projectFile'
+import { useStudio } from '../workspace/store'
+import { offline, sourceZip } from '../export/doubridge'
 import runtime from 'virtual:branchkit-canvas'
 import './projects.css'
 
@@ -107,31 +109,14 @@ function download(p: Project, type: 'json' | 'html' | 'zip' | 'handoff') {
   a.href = url
   a.download =
     p.name.replace(/[\\/:*?"<>|]/g, '_') +
-    { json: '.branchkit.json', html: '.html', zip: '.doubridge.zip', handoff: '.production.zip' }[type]
+    {
+      json: '.branchkit.json',
+      html: '.html',
+      zip: '.doubridge.zip',
+      handoff: '.production.zip',
+    }[type]
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1500)
-}
-function useModal(finish: () => void) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const timer = useRef<number | undefined>(undefined)
-  useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => {
-      clearTimeout(timer.current)
-      el.close()
-    }
-  }, [])
-  function dismiss() {
-    if (timer.current !== undefined) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      finish()
-      return
-    }
-    dialog.current?.classList.add('leaving')
-    timer.current = window.setTimeout(finish, 135)
-  }
-  return { dialog, dismiss }
 }
 export function Preview({ project, close }: { project: Project; close: () => void }) {
   const { dialog, dismiss } = useModal(close)
@@ -211,7 +196,14 @@ export function Projects({
     try {
       if (file.size > 5 * 1024 * 1024) throw Error('项目文件超过 5 MB')
       const p = parseFile(JSON.parse((await file.text()).replace(/^\uFEFF/, '')))
-      open({ ...p, id: uid(), name: freeName(useStudio.getState().projects, p.name) }, true)
+      open(
+        {
+          ...p,
+          id: uid(),
+          name: freeName(useStudio.getState().projects, p.name),
+        },
+        true,
+      )
     } catch (e) {
       fail(e instanceof SyntaxError ? '无法解析 JSON，请检查文件内容。' : (e as Error).message)
     }
@@ -400,54 +392,20 @@ export function Projects({
             </div>
           </>
         )}
-        {['copy', 'rename', 'new'].includes(page) && (
+        {(page === 'copy' || page === 'rename' || page === 'new') && (
           <form
             className="hub-content"
             onSubmit={(e) => {
               e.preventDefault()
-              const data = new FormData(e.currentTarget),
-                name = String(data.get('name')).trim(),
-                genre = String(data.get('genre')).trim()
-              if (
-                !name ||
-                projects.some((p) => p.name === name && (page !== 'rename' || p.id !== target))
-              ) {
-                fail('请填写未使用的项目名称')
-                return
-              }
+              const result = projectFromForm(new FormData(e.currentTarget), page, project)
+              if (!result) return fail('请填写未使用的项目名称')
               if (page === 'rename') {
-                rename(target, name, genre)
+                rename(result.id, result.name, result.genre)
                 go('list')
-                return
-              }
-              open(
-                page === 'copy'
-                  ? { ...structuredClone(project!), id: uid(), name, genre }
-                  : blank(name, genre),
-                true,
-              )
+              } else open(result, true)
             }}
           >
-            <label>
-              项目名称
-              <input
-                autoFocus
-                name="name"
-                maxLength={32}
-                required
-                defaultValue={
-                  page === 'new'
-                    ? ''
-                    : page === 'copy'
-                      ? freeName(projects, project!.name.slice(0, 29) + ' 副本')
-                      : project!.name
-                }
-              />
-            </label>
-            <label>
-              题材（可选）
-              <input name="genre" maxLength={16} defaultValue={page === 'new' ? '' : project!.genre} />
-            </label>
+            <ProjectFields project={page === 'new' ? undefined : project} copy={page === 'copy'} />
             <div className="hub-actions">
               <button type="button" className="secondary" onClick={cancel}>
                 取消
@@ -496,21 +454,23 @@ export function Projects({
             <button className="format" disabled={!!problems.length} onClick={() => save('html')}>
               <FileCode2 />
               <span>
-                互动网页 HTML<small>单文件离线试玩，点击推进对话</small>
+                互动网页 HTML<small>单文件离线试玩，支持自动推进</small>
               </span>
               <Download />
             </button>
             <button className="format" disabled={!!problems.length} onClick={() => save('handoff')}>
               <FileArchive />
               <span>
-                剧本与素材交接包<small>剧本、素材生成清单、预览与小站源工程</small>
+                剧本与素材交接包
+                <small>剧本、素材生成清单、预览与小站源工程</small>
               </span>
               <Download />
             </button>
             <button className="format" disabled={!!problems.length} onClick={() => save('zip')}>
               <FileArchive />
               <span>
-                抖音小站源工程 ZIP<small>竖屏 Canvas，待官方 CLI 校验打包</small>
+                抖音小站源工程 ZIP
+                <small>竖屏 Canvas，待官方 CLI 校验打包</small>
               </span>
               <Download />
             </button>

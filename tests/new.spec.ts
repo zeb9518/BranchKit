@@ -3,8 +3,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { readFile } from 'node:fs/promises'
 import { unzipSync, strFromU8 } from 'fflate'
-import { demo } from '../src/graph'
-import { toFile } from '../src/projectFile'
+import { demo } from '../src/domain/graph'
+import { toFile } from '../src/domain/projectFile'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 test('项目面板可备份、导入副本、删除所有项目、恢复、永久删除', async ({ page }) => {
   await page.goto('/')
@@ -504,4 +504,43 @@ test('本地桥接不可用时，MCP 指南显示排查方法，拒绝剪贴板�
   expect(await page.evaluate(() => window.getSelection()?.toString())).toContain('branchkit_list')
   await button(page, '返回系统设置').click()
   await expect(button(page, '深色')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('支持钥匙串时默认加密保存，设置中允许改为仅本次使用', async ({ page }) => {
+  let remember: boolean | undefined
+  await page.route('**/__branchkit/cloud', (route) => {
+    const { action, config } = route.request().postDataJSON()
+    if (action === 'status') return route.fulfill({ json: { config: null, canRemember: true } })
+    if (action !== 'save') throw Error('意外的云端请求')
+    remember = config.remember
+    return route.fulfill({
+      json: {
+        config: {
+          provider: 'cos',
+          bucket: 'example-1250000000',
+          region: 'ap-guangzhou',
+          prefix: 'branchkit',
+          remember,
+          paused: false,
+          target: 'demo',
+        },
+      },
+    })
+  })
+  await page.goto('/')
+  await expect(page.locator('.cloud-status')).toHaveText('未连接云存储')
+  await button(page, '系统设置').click()
+  const checkbox = page.getByLabel('在本机加密保存密钥')
+  await expect(checkbox).toBeChecked()
+  await page.getByLabel('SecretKey').fill('LOCAL_ONLY_FAKE')
+  await button(page, '保存配置').click()
+  await expect(page.locator('.bucket-status')).toContainText('本机已加密保存')
+  expect(remember).toBe(true)
+  await button(page, '更换配置').click()
+  await expect(page.getByLabel('SecretKey')).toHaveValue('')
+  await checkbox.uncheck()
+  await button(page, '保存配置').click()
+  await expect(page.locator('.bucket-status')).toContainText('仅本次服务会话')
+  expect(remember).toBe(false)
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('LOCAL_ONLY_FAKE')
 })

@@ -1,36 +1,31 @@
-import { Select } from './Select'
-import { useState } from 'react'
+import { Select } from '../shared/Select'
+import { StoryTiming } from './StoryTiming'
 import {
-  Check,
+  GitBranchPlus,
+  GitMerge,
   ChevronRight,
   X,
   Plus,
   Play,
   Trash2,
   Copy,
-  RotateCcw,
-  ArrowLeft,
   CircleAlert,
   CircleCheck,
   Flag,
-  Settings2,
-  Waypoints,
 } from 'lucide-react'
 import { TargetPicker } from './TargetPicker'
-import { Badge } from './Cards'
+import { Badge } from '../shared/NodeBadge'
 import {
   block,
   uid,
   isLogic,
   isMulti,
   labels,
-  initial,
-  advance,
   validate,
   type Project,
   type Block,
-} from './graph'
-import { useStudio } from './store'
+} from '../domain/graph'
+import { useStudio } from '../workspace/store'
 
 export function Panel({
   title,
@@ -60,12 +55,16 @@ export function Inspector({
   remove,
   copy,
   variable,
+  addSide,
+  incoming,
 }: {
   p: Project
   n: Block
   remove: () => void
   copy: () => void
   variable: () => void
+  addSide: (port: string) => void
+  incoming?: string[]
 }) {
   const edit = useStudio((s) => s.edit)
   function patch(fn: (node: Block) => void, key?: string) {
@@ -77,6 +76,17 @@ export function Inspector({
         <Badge kind={n.kind} />
         {labels[n.kind]}
       </div>
+      {incoming && incoming.length > 1 && (
+        <details className="join-details">
+          <summary>
+            <GitMerge size={14} />
+            汇合 · {incoming.length} 条路径
+          </summary>
+          {incoming.map((from, i) => (
+            <div key={i}>{from}</div>
+          ))}
+        </details>
+      )}
       <label>
         节点名称
         <input
@@ -96,6 +106,7 @@ export function Inspector({
           />
         </label>
       )}
+      {n.kind === 'story' && <StoryTiming node={n} patch={patch} />}
       {isLogic(n.kind) && (
         <>
           <label>
@@ -187,6 +198,17 @@ export function Inspector({
                 port={o}
                 change={(id) => patch((m) => (m.ports[i].to = id))}
               />
+              {n.kind === 'choice' && o.to && (
+                <button
+                  className="create-side"
+                  disabled={n.ports.length >= 256 || p.nodes.length >= 2000}
+                  onClick={() => addSide(o.id)}
+                  title="保留原选项，新支线结束后回到同一目标"
+                >
+                  <GitBranchPlus size={14} />
+                  添加支线<span>回到 {p.nodes.find((q) => q.id === o.to)?.title}</span>
+                </button>
+              )}
             </div>
           ))}
           {isMulti(n.kind) && (
@@ -348,112 +370,13 @@ export function Checks({ p, focus, run }: { p: Project; focus: (id: string) => v
         校验通过
       </div>
       <p>
-        共 {p.nodes.length} 个节点，{p.nodes.filter((n) => n.kind === 'end').length}{' '}
-        个结局。所有节点均可到达，出口已连接。
+        共 {p.nodes.length} 个节点，
+        {p.nodes.filter((n) => n.kind === 'end').length} 个结局。所有节点均可到达，出口已连接。
       </p>
       <button className="primary wide" onClick={run}>
         <Play size={15} />
         运行测试
       </button>
-    </>
-  )
-}
-export function Player({ p, onStep }: { p: Project; onStep: (id: string) => void }) {
-  const [steps, setSteps] = useState(() => [initial(p)])
-  const [error, setError] = useState('')
-  const s = steps.at(-1)!,
-    n = p.nodes.find((a) => a.id === s.id)!
-  function jump(next: typeof steps) {
-    setError('')
-    setSteps(next)
-    onStep(next.at(-1)!.id)
-  }
-  function next(id?: string) {
-    try {
-      jump([...steps, advance(p, s, id)])
-    } catch (err) {
-      setError(String(err))
-    }
-  }
-  return (
-    <>
-      <div className="type-label">
-        <Badge kind={n.kind} />
-        {n.title}
-        <small>第 {steps.length} 步</small>
-      </div>
-      {(n.stage || n.speaker) && <p>{[n.stage, n.speaker].filter(Boolean).join(' · ')}</p>}
-      <p className="narration">
-        {n.kind === 'start'
-          ? p.name
-          : n.kind === 'effect' || n.kind === 'condition'
-            ? p.variables.find((v) => v.id === n.variable)?.name + ' ' + n.op + ' ' + n.value
-            : n.kind === 'random'
-              ? '随机选择一个分支'
-              : n.text}
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {n.kind === 'choice' ? (
-        n.ports.map((o) => (
-          <button key={o.id} className="answer" onClick={() => next(o.id)}>
-            {o.label}
-            <ChevronRight size={16} />
-          </button>
-        ))
-      ) : n.kind === 'end' ? (
-        <div className="message ok">
-          <Flag size={17} />
-          已到达结局
-        </div>
-      ) : (
-        <button className="primary wide" onClick={() => next()}>
-          {n.kind === 'start' ? '开始试玩' : '继续'}
-          <ChevronRight size={15} />
-        </button>
-      )}
-      <div className="row actions">
-        <button
-          className="secondary"
-          disabled={steps.length === 1}
-          onClick={() => jump(steps.slice(0, -1))}
-        >
-          <ArrowLeft size={15} />
-          上一步
-        </button>
-        <button className="secondary" onClick={() => jump([initial(p)])}>
-          <RotateCcw size={15} />
-          重新开始
-        </button>
-      </div>
-      {!!p.variables.length && (
-        <>
-          <h4>
-            <Settings2 size={15} />
-            当前变量
-          </h4>
-          {p.variables.map((v) => (
-            <div className="value" key={v.id}>
-              {v.name}
-              <b>{s.values[v.id]}</b>
-            </div>
-          ))}
-        </>
-      )}
-      <h4>
-        <Waypoints size={15} />
-        执行路径
-      </h4>
-      <div className="timeline">
-        {steps.map((s, i) => (
-          <div key={i}>
-            <Check size={14} />
-            <div>
-              {p.nodes.find((n) => n.id === s.id)?.title}
-              <small>{steps[i + 1]?.note}</small>
-            </div>
-          </div>
-        ))}
-      </div>
     </>
   )
 }

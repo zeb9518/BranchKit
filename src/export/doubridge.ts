@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate'
-import type { Project } from './graph.ts'
-import { playable } from './projectFile.ts'
+import type { Project } from '../domain/graph.ts'
+import { playable } from '../domain/projectFile.ts'
 import { assets, guide, script } from './handoff.ts'
 
 function data(p: Project) {
@@ -36,7 +36,7 @@ let mounted = false;
 function mount({scene}) {
  if (mounted) return;
  mounted = true;
- const entry = scene === 'detail' ? import('./scenes/detail.js') : import('./scenes/feed.js');
+ const entry = scene === 'detail' ? import('../scenes/detail.js') : import('../scenes/feed.js');
  entry.then(module => module.play());
 }
 if (window.dy) dy.onLifecycleChange(mount);
@@ -49,8 +49,8 @@ else mount({scene:'feed'});`,
       detailEntry: 'scenes/detail.js',
     }),
     'scenes/feed.js':
-      "export async function play(){await import('../player.js');import('./detail.js');}",
-    'scenes/detail.js': "export async function play(){await import('../player.js');}",
+      "export async function play(){await import('../../player.js');import('../detail.js');}",
+    'scenes/detail.js': "export async function play(){await import('../../player.js');}",
   }
 }
 export function sourceZip(p: Project, runtime: string, handoff = false) {

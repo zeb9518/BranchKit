@@ -1,7 +1,7 @@
-import { height, width, type Block, type Note, type Point } from './graph.ts'
+import { height, width, type Block, type Note, type Point } from '../domain/graph.ts'
 
 type Item = Block | Note
-type Sizes = Record<string, { width: number; height: number }>
+export type Sizes = Record<string, { width: number; height: number }>
 export type Axis = 'x' | 'y'
 export type Anchor = 0 | 0.5 | 1
 export type Guide = { axis: Axis; at: number; from: number; to: number }

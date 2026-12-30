@@ -1,8 +1,8 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { useReactFlow, type Node, type NodeProps } from '@xyflow/react'
 import { GripHorizontal, Trash2, Copy, Download } from 'lucide-react'
-import { type Note } from './graph'
-import { useStudio } from './store'
+import { type Note } from '../domain/graph'
+import { useStudio } from '../workspace/store'
 
 const colors = [
   ['杏黄', '#fff4c4', '#efbf45'],

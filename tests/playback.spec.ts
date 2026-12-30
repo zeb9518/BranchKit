@@ -1,0 +1,73 @@
+import { test, expect, type Page } from '@playwright/test'
+import { demo } from '../src/domain/graph'
+import { toFile } from '../src/domain/projectFile'
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+test('在选项创建支线，自动归回主线，可暂停、回退与改选', async ({ page }) => {
+  await page.clock.install()
+  await page.goto('/')
+  await page.locator('.card.choice').click()
+  await page.locator('.create-side').first().click()
+  await expect(page.getByLabel('节点名称')).toHaveValue('支线剧情')
+  await page.getByLabel('内容', { exact: true }).fill('遇见故友')
+  await button(page, '剧情推进').click()
+  await page.getByRole('option', { name: '指定时长' }).click()
+  await page.getByLabel('停留时间').fill('4')
+  await page.reload()
+  const main = page.locator('.card.story').filter({ hasText: '故人引荐' })
+  await expect(main.locator('.join-badge')).toHaveText('2')
+  await main.click()
+  await page.locator('.join-details summary').click()
+  await expect(page.locator('.join-details')).toContainText('支线剧情')
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await page.clock.fastForward(15000)
+  await button(page, '探索支线').click()
+  await expect(page.locator('.narration')).toHaveText('遇见故友')
+  await page.locator('.playback-toggle').click()
+  await page.clock.fastForward(10000)
+  await expect(page.locator('.narration')).toHaveText('遇见故友')
+  await button(page, '恢复自动推进').click()
+  await page.clock.fastForward(4100)
+  await expect(page.locator('.type-label')).toContainText('故人引荐')
+  await page.clock.fastForward(15000)
+  await expect(page.locator('.type-label')).toContainText('拜入仙门')
+  await button(page, '上一步').click()
+  await page.clock.fastForward(12000)
+  await expect(page.locator('.type-label')).toContainText('故人引荐')
+  await button(page, '上一步').click()
+  await button(page, '上一步').click()
+  await button(page, '出示引荐信').click()
+  await expect(page.locator('.type-label')).toContainText('故人引荐')
+  await expect(page.locator('.timeline')).not.toContainText('支线剧情')
+})
+
+test('手机预览等待玩家选项，剧情按时推进，结局停止', async ({ page }) => {
+  await page.clock.install()
+  const p = demo()
+  p.nodes[2].timing = { mode: 'timed', seconds: 3 }
+  await page.goto('/')
+  await button(page, '全部项目').click()
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'time.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(toFile(p))),
+  })
+  await button(page, '手机预览').click()
+  const canvas = page.frameLocator('iframe').locator('canvas')
+  await expect(canvas).toHaveAttribute('aria-label', /山门抉择/)
+  await page.clock.fastForward(30000)
+  await expect(canvas).toHaveAttribute('aria-label', /山门抉择/)
+  // Use the phone's logical coordinates while the test clock controls animation frames.
+  await canvas.dispatchEvent('pointerup', { clientX: 196, clientY: 639, button: 0 })
+  await expect(canvas).toHaveAttribute('aria-label', /故人引荐.*3 秒/)
+  await button(page, '重新试玩').click()
+  await page.clock.fastForward(4000)
+  await expect(canvas).toHaveAttribute('aria-label', /山门抉择/)
+  await canvas.dispatchEvent('pointerup', { clientX: 196, clientY: 639, button: 0 })
+  await expect(canvas).toHaveAttribute('aria-label', /故人引荐/)
+  await page.clock.fastForward(3200)
+  await expect(canvas).toHaveAttribute('aria-label', /拜入仙门/)
+  await page.clock.fastForward(30000)
+  await expect(canvas).toHaveAttribute('aria-label', /拜入仙门/)
+})

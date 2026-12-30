@@ -1,15 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BatteryFull, RotateCcw, Signal, Wifi, X } from 'lucide-react'
-import type { Project } from './graph'
-import { offline } from './doubridge'
+import type { Project } from '../domain/graph'
+import { offline } from '../export/doubridge'
 import runtime from 'virtual:branchkit-canvas'
 const devices = [
   { name: 'iOS', w: 393, h: 852 },
   { name: 'Android', w: 360, h: 800 },
 ]
 export function Phone({ project, close }: { project: Project; close: () => void }) {
-  const [device, set] = useState(0),
-    [version, restart] = useState(0)
+  const [device, set] = useState(0)
+  const frame = useRef<HTMLIFrameElement>(null)
+  function restart() {
+    // The sandboxed srcdoc has an opaque origin. Only send a fixed control message.
+    frame.current?.contentWindow?.postMessage('branchkit:restart', '*')
+  }
   const [time, update] = useState(new Date())
   const [{ w, h }, size] = useState({ w: innerWidth, h: innerHeight })
   useEffect(() => {
@@ -36,7 +40,7 @@ export function Phone({ project, close }: { project: Project; close: () => void 
             </button>
           ))}
         </div>
-        <button title="重新试玩" aria-label="重新试玩" onClick={() => restart(version + 1)}>
+        <button title="重新试玩" aria-label="重新试玩" onClick={restart}>
           <RotateCcw size={17} />
         </button>
         <button title="关闭" aria-label="关闭项目面板" onClick={close}>
@@ -46,16 +50,24 @@ export function Phone({ project, close }: { project: Project; close: () => void 
       <div style={{ width: (d.w + 22) * scale, height: (d.h + 22) * scale }}>
         <div
           className={'device ' + (device ? 'android' : 'ios')}
-          style={{ transform: 'scale(' + scale + ')', width: d.w + 22, height: d.h + 22 }}
+          style={{
+            transform: 'scale(' + scale + ')',
+            width: d.w + 22,
+            height: d.h + 22,
+          }}
         >
           <i />
           <i />
           <i />
           <div className="display">
-            <iframe key={version} title="互动预览" sandbox="allow-scripts" srcDoc={html} />
+            <iframe ref={frame} title="互动预览" sandbox="allow-scripts" srcDoc={html} />
             <div aria-hidden className="system-bar">
               <b>
-                {time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                {time.toLocaleTimeString('zh-CN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: false,
+                })}
               </b>
               <em />
               <Signal size={17} />

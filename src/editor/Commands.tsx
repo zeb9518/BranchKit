@@ -43,7 +43,9 @@ export function Commands({ actions, close }: { actions: Command[]; close: () => 
                 e.preventDefault()
                 const next = (cursor + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
                 highlight(next)
-                list.current?.children[next]?.scrollIntoView({ block: 'nearest' })
+                list.current?.children[next]?.scrollIntoView({
+                  block: 'nearest',
+                })
               }
             }}
           />

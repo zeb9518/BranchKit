@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync, cpSync, mkdtempSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { z } from 'zod'
-import { id } from '../src/projectFile.ts'
+import { id } from '../src/domain/projectFile.ts'
 const cli = process.env.DOUBRIDGE_CLI || 'douyin-interact-bridge-cli'
 function run(...args: string[]) {
   const r = spawnSync(cli, [...args, '--json'], { stdio: 'inherit' })

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Cable, Check, ChevronRight, Copy, ExternalLink } from 'lucide-react'
-import { useStudio } from './store'
+import { useStudio } from '../workspace/store'
 
 const install =
   'codex mcp add branchkit -- "$(command -v node)" --experimental-strip-types "$PWD/server/mcp.ts"'

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { id, parseFile, projectSchema, toFile, freeName } from '../src/projectFile.ts'
-import { example, type Project } from '../src/graph.ts'
+import { id, parseFile, projectSchema, toFile, freeName } from '../src/domain/projectFile.ts'
+import { example, type Project } from '../src/domain/graph.ts'
 export interface Bucket {
   list: () => Promise<string[]>
   get: (key: string) => Promise<string>
@@ -35,7 +35,11 @@ function heads(keys: string[]) {
     if (!children.has(k)) children.set(k, [])
     children.get(k)!.push({ origin, parent, rev, key })
   }
-  const stack = [...roots].map((origin) => ({ local: origin, origin, rev: '0' }))
+  const stack = [...roots].map((origin) => ({
+    local: origin,
+    origin,
+    rev: '0',
+  }))
   const visited = new Set<string>()
   while (stack.length) {
     const { local, origin, rev } = stack.pop()!
@@ -125,5 +129,11 @@ export async function synchronize(bucket: Bucket, request: Request) {
     }
     next[key] = { origin: r.origin, rev: r.rev, digest: digest(p) }
   }
-  return { projects: [...local.values()], base: next, uploaded, downloaded, conflicts }
+  return {
+    projects: [...local.values()],
+    base: next,
+    uploaded,
+    downloaded,
+    conflicts,
+  }
 }

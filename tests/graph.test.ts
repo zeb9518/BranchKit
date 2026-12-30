@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blank, block, initial, advance, validate, layout, demo } from '../src/graph.ts'
+import { blank, block, initial, advance, validate, layout, demo } from '../src/domain/graph.ts'
 
 test('两个示例均可校验，布局不改变出口', () => {
   for (const p of [demo(), demo(true)]) {
@@ -47,7 +47,7 @@ test('随机分支可以走向不同出口', () => {
   assert.equal(advance(p, s, undefined, () => 0.99).id, p.nodes[4].id)
 })
 
-import { alignNodes, distribute, snapNode } from '../src/alignment.ts'
+import { alignNodes, distribute, snapNode } from '../src/editor/alignment.ts'
 
 test('吸附按屏幕距离计算，分布保留最外侧卡片', () => {
   const nodes = [block('start', 0, 0), block('story', 235, 99), block('end', 600, 105)]

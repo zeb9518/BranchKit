@@ -1,3 +1,4 @@
+import { Badge } from '../shared/NodeBadge'
 import { useEffect } from 'react'
 import {
   Handle,
@@ -10,42 +11,14 @@ import {
   type EdgeProps,
   EdgeLabelRenderer,
 } from '@xyflow/react'
-import {
-  Play,
-  BookOpen,
-  Flag,
-  Split,
-  Braces,
-  Dices,
-  ListTree,
-  Ellipsis,
-  Plus,
-  Layers,
-} from 'lucide-react'
-import { type Block, type Kind, isMulti, labels, width } from './graph'
+import { Flag, Braces, GitMerge, Ellipsis, Plus, Layers } from 'lucide-react'
+import { type Block, isMulti, labels, width } from '../domain/graph'
 
-const icons = {
-  start: Play,
-  story: BookOpen,
-  end: Flag,
-  condition: Split,
-  choice: ListTree,
-  effect: Braces,
-  random: Dices,
-}
-export const kinds = Object.keys(icons) as Kind[]
-export function Badge({ kind }: { kind: Kind }) {
-  const Glyph = icons[kind]
-  return (
-    <span className={'badge ' + kind}>
-      <Glyph size={16} strokeWidth={2.2} fill={kind === 'start' ? 'currentColor' : 'none'} />
-    </span>
-  )
-}
 export type CardNode = Node<
   {
     block: Block
     variable?: string
+    incoming?: string[]
     problem: boolean
     marked: boolean
     quick?: (port: string, point: { x: number; y: number }) => void
@@ -93,8 +66,15 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
       <div className="card-head">
         <Badge kind={n.kind} />
         <strong>{n.title || labels[n.kind]}</strong>
+        {data.incoming && data.incoming.length > 1 && (
+          <span className="join-badge" title={'汇合 · ' + data.incoming.join(' / ')}>
+            <GitMerge size={13} />
+            {data.incoming.length}
+          </span>
+        )}
         <button
           title="配置节点"
+
           className="more nodrag"
           onClick={(e) => {
             e.stopPropagation()
@@ -179,7 +159,9 @@ export function Link(props: EdgeProps) {
             data-edge={props.id}
             title="在线上插入节点"
             className={'insert nodrag nopan ' + (props.data?.hint ? 'hint' : '')}
-            style={{ transform: 'translate(-50%, -50%) translate(' + x + 'px,' + y + 'px)' }}
+            style={{
+              transform: 'translate(-50%, -50%) translate(' + x + 'px,' + y + 'px)',
+            }}
             onClick={props.data?.click as () => void}
           >
             <Plus size={14} />

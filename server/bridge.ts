@@ -1,7 +1,9 @@
+import { join } from 'node:path'
+import { credentialVault } from './credentials.ts'
 import { cloud } from './cloud.ts'
 import type { Plugin } from 'vite'
 import { library } from './library.ts'
-import { projectSchema } from '../src/projectFile.ts'
+import { projectSchema } from '../src/domain/projectFile.ts'
 import { bundle } from './runtime.ts'
 import { z } from 'zod'
 export function bridge(): Plugin {
@@ -17,14 +19,18 @@ export function bridge(): Plugin {
     },
     load(name) {
       if (name === '\0' + id) {
-        this.addWatchFile(root + '/src/canvas.ts')
-        this.addWatchFile(root + '/src/graph.ts')
+        this.addWatchFile(root + '/src/player/canvas.ts')
+        this.addWatchFile(root + '/src/domain/graph.ts')
+        this.addWatchFile(root + '/src/player/playback.ts')
         return 'export default ' + JSON.stringify(bundle(root))
       }
     },
     configureServer(server) {
       const db = library(root)
-      const handle = cloud(db.home)
+      const vault = credentialVault(
+        process.env.BRANCHKIT_HOME ? db.home : join(root, '.branchkit-local'),
+      )
+      const handle = cloud(db.home, undefined, vault)
       server.middlewares.use('/__branchkit', (req, res, next) => {
         if (req.url !== '/local' && req.url !== '/cloud') {
           next()
@@ -53,7 +59,15 @@ export function bridge(): Plugin {
           try {
             if (raw.length >= 6500000) throw Error()
             if (req.url === '/cloud') {
-              res.end(JSON.stringify(await handle(JSON.parse(raw))))
+              const input = JSON.parse(raw)
+              const result = await handle(input)
+              res.end(
+                JSON.stringify(
+                  input.action === 'status'
+                    ? { ...result, canRemember: process.platform === 'darwin' }
+                    : result,
+                ),
+              )
               return
             }
             const { projects } = z

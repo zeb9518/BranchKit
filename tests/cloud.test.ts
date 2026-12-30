@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, statSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, statSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import nock from 'nock'
-import { demo } from '../src/graph.ts'
+import { demo } from '../src/domain/graph.ts'
+import { credentialVault, type KeyStore } from '../server/credentials.ts'
 import { cloud } from '../server/cloud.ts'
 import { synchronize, type Bucket } from '../server/revisions.ts'
 
@@ -26,26 +27,53 @@ function store() {
 const empty = () => ({ projects: [], skip: [], base: {} })
 test('双端增量同步、并发编辑和冲突副本可继续编辑，无变更不写入', async () => {
   const { bucket, objects } = store()
-  const start = await synchronize(bucket, { ...empty(), projects: [demo(true)] })
+  const start = await synchronize(bucket, {
+    ...empty(),
+    projects: [demo(true)],
+  })
   const second = await synchronize(bucket, empty())
   assert.deepEqual(start.projects, second.projects)
   start.projects[0].nodes[1].text = '甲'
   second.projects[0].nodes[1].text = '乙'
-  const a = await synchronize(bucket, { skip: [], projects: start.projects, base: start.base })
-  const b = await synchronize(bucket, { skip: [], projects: second.projects, base: second.base })
+  const a = await synchronize(bucket, {
+    skip: [],
+    projects: start.projects,
+    base: start.base,
+  })
+  const b = await synchronize(bucket, {
+    skip: [],
+    projects: second.projects,
+    base: second.base,
+  })
   assert.equal(b.conflicts, 1)
   assert.equal(objects.size, 3)
   assert.deepEqual(b.projects.map((p) => p.nodes[1].text).sort(), ['甲', '乙'].sort())
-  const a2 = await synchronize(bucket, { skip: [], projects: a.projects, base: a.base })
+  const a2 = await synchronize(bucket, {
+    skip: [],
+    projects: a.projects,
+    base: a.base,
+  })
   assert.deepEqual(b.projects, a2.projects)
   a2.projects[1].nodes[2].text = '副本修改'
-  const a3 = await synchronize(bucket, { skip: [], projects: a2.projects, base: a2.base })
+  const a3 = await synchronize(bucket, {
+    skip: [],
+    projects: a2.projects,
+    base: a2.base,
+  })
   assert.equal(a3.uploaded, 1)
-  const b2 = await synchronize(bucket, { skip: [], projects: b.projects, base: b.base })
+  const b2 = await synchronize(bucket, {
+    skip: [],
+    projects: b.projects,
+    base: b.base,
+  })
   assert.equal(b2.projects[1].nodes[2].text, '副本修改')
   assert.equal(b2.uploaded, 0)
   assert.equal(objects.size, 4)
-  const removed = await synchronize(bucket, { skip: [], projects: [b2.projects[0]], base: b2.base })
+  const removed = await synchronize(bucket, {
+    skip: [],
+    projects: [b2.projects[0]],
+    base: b2.base,
+  })
   assert.equal(removed.projects.length, 1)
   assert.equal(objects.size, 4)
 })
@@ -87,19 +115,39 @@ const cfg = {
   secret: 'TEST_ONLY',
   remember: false,
 }
+function testVault(home: string) {
+  let value: Buffer | undefined
+  const keys: KeyStore = {
+    read: () => value,
+    create: (key) => {
+      value = key
+    },
+    remove: () => {
+      value = undefined
+    },
+  }
+  return credentialVault(home, keys)
+}
 test('默认仅在内存保存凭据，配置和错误不回传密钥', async () => {
   const home = mkdtempSync(join(tmpdir(), 'bk-config-'))
   const { bucket } = store()
   try {
-    const handle = cloud(home, async () => bucket)
-    const path = join(home, 'cloud.json')
+    const vault = testVault(home)
+    const handle = cloud(home, async () => bucket, vault)
+    const path = join(home, 'cloud.bin')
     const result = await handle({ action: 'save', config: cfg })
     assert.ok(!JSON.stringify(result).includes(cfg.secret))
     assert.ok(!existsSync(path))
     await handle({ action: 'save', config: { ...cfg, remember: true } })
     assert.equal(statSync(path).mode & 0o777, 0o600)
-    assert.deepEqual(await cloud(home)({ action: 'status' }), {
-      config: { ...('config' in result ? result.config : {}), remember: true },
+    assert.equal(existsSync(join(home, 'cloud.json')), false)
+    for (const v of [cfg.secret, cfg.access, cfg.bucket])
+      assert.equal(readFileSync(path).includes(v), false)
+    assert.deepEqual(await cloud(home, undefined, vault)({ action: 'status' }), {
+      config: {
+        ...('config' in result ? result.config : {}),
+        remember: true,
+      },
     })
     assert.ok('config' in result && result.config)
     const binding = result.config.target
@@ -111,11 +159,15 @@ test('默认仅在内存保存凭据，配置和错误不回传密钥', async ()
     assert.ok(existsSync(path))
     let offline = true
     let calls = 0
-    const reload = cloud(home, async () => {
-      calls++
-      if (offline) throw Error('network')
-      return bucket
-    })
+    const reload = cloud(
+      home,
+      async () => {
+        calls++
+        if (offline) throw Error('network')
+        return bucket
+      },
+      vault,
+    )
     assert.deepEqual(await reload({ action: 'status' }), paused)
     assert.ok('error' in (await reload({ action: 'sync', binding, payload: empty() })))
     assert.equal(calls, 0)
@@ -128,9 +180,11 @@ test('默认仅在内存保存凭据，配置和错误不回传密钥', async ()
     const resumed = await reload({ action: 'reconnect', binding })
     assert.ok('config' in resumed && resumed.config?.paused === false)
     assert.equal(calls, 2)
-    assert.deepEqual(await cloud(home)({ action: 'status' }), resumed)
+    assert.deepEqual(await cloud(home, undefined, vault)({ action: 'status' }), resumed)
     await reload({ action: 'disconnect', binding })
-    assert.deepEqual(await reload({ action: 'forget', binding }), { config: null })
+    assert.deepEqual(await reload({ action: 'forget', binding }), {
+      config: null,
+    })
     assert.equal(existsSync(path), false)
     const bad = await cloud(home, async () => {
       throw Error(cfg.secret)
@@ -149,7 +203,12 @@ for (const cos of [true, false])
       try {
         const config = cos
           ? cfg
-          : { ...cfg, provider: 'oss', bucket: 'example', region: 'oss-cn-hangzhou' }
+          : {
+              ...cfg,
+              provider: 'oss',
+              bucket: 'example',
+              region: 'oss-cn-hangzhou',
+            }
         const host = cos
           ? 'https://example-1250000000.cos.ap-guangzhou.myqcloud.com'
           : 'https://example.oss-cn-hangzhou.aliyuncs.com'
@@ -190,7 +249,11 @@ for (const cos of [true, false])
         })
         assert.ok('uploaded' in push && push.uploaded === 1, JSON.stringify(scope.pendingMocks()))
         key = 'branchkit/v1/' + path
-        const pull = await handler({ action: 'sync', binding, payload: empty() })
+        const pull = await handler({
+          action: 'sync',
+          binding,
+          payload: empty(),
+        })
         assert.ok('downloaded' in pull && pull.downloaded === 1, JSON.stringify(scope.pendingMocks()))
         assert.deepEqual(pull.projects[0], project)
         scope.done()
@@ -253,20 +316,83 @@ test('测试连接可通过，后续写入被拒明确指向 PutObject，下载�
     const p = demo()
     const put = bucket.put
     bucket.put = async () => {
-      throw { statusCode: 403, error: { Code: 'AccessDenied', Message: 'secret' } }
+      throw {
+        statusCode: 403,
+        error: { Code: 'AccessDenied', Message: 'secret' },
+      }
     }
-    const result = await handler({ action: 'sync', binding, payload: { ...empty(), projects: [p] } })
+    const result = await handler({
+      action: 'sync',
+      binding,
+      payload: { ...empty(), projects: [p] },
+    })
     assert.ok('error' in result && result.error?.includes('cos:PutObject'))
     bucket.put = put
-    await handler({ action: 'sync', binding, payload: { ...empty(), projects: [p] } })
+    await handler({
+      action: 'sync',
+      binding,
+      payload: { ...empty(), projects: [p] },
+    })
     bucket.get = async () => {
       throw { code: 'ETIMEDOUT' }
     }
-    const timeout = await handler({ action: 'sync', binding, payload: empty() })
+    const timeout = await handler({
+      action: 'sync',
+      binding,
+      payload: empty(),
+    })
     assert.ok(
       'error' in timeout && timeout.error?.includes('GetObject') && timeout.error.includes('超时'),
     )
   } finally {
     rmSync(home, { force: true, recursive: true })
+  }
+})
+
+test('旧版配置加密迁移，密文损坏时关闭连接，不输出凭据', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'bk-vault-'))
+  try {
+    const vault = testVault(home)
+    const old = join(home, 'cloud.json')
+    writeFileSync(old, JSON.stringify({ ...cfg, remember: true }))
+    const status = () => cloud(home, undefined, vault)({ action: 'status' })
+    const result = await status()
+    assert.ok('config' in result && result.config?.remember)
+    assert.equal(existsSync(old), false)
+    const path = join(home, 'cloud.bin')
+    const file = readFileSync(path)
+    file[file.length - 1] ^= 1
+    writeFileSync(path, file)
+    const bad = await status()
+    assert.ok('loadError' in bad && bad.config === null)
+    assert.ok(!JSON.stringify(bad).includes(cfg.secret))
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+test('钥匙串不可用时加密保存失败，不回退到明文，保留原会话', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'bk-locked-'))
+  try {
+    const locked = credentialVault(home, {
+      read: () => {
+        throw Error(cfg.secret)
+      },
+      create() {},
+      remove() {},
+    })
+    const handle = cloud(home, async () => store().bucket, locked)
+    const before = await handle({ action: 'save', config: cfg })
+    const failure = await handle({
+      action: 'save',
+      config: { ...cfg, remember: true },
+    })
+    assert.ok('error' in failure && !JSON.stringify(failure).includes(cfg.secret))
+    assert.equal(locked.exists(), false)
+    assert.equal(existsSync(join(home, 'cloud.json')), false)
+    const status = await handle({ action: 'status' })
+    assert.ok('config' in status && 'config' in before)
+    assert.deepEqual(status.config, before.config)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
   }
 })

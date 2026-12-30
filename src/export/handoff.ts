@@ -1,8 +1,13 @@
-import { labels, isLogic, type Project } from './graph.ts'
+import { timingLabel } from '../player/playback.ts'
+import { labels, isLogic, type Project } from '../domain/graph.ts'
 
 export function assets(p: Project) {
-  const entries: { kind: 'background' | 'portrait'; path: string; nodes: string[]; prompt: string }[] =
-    []
+  const entries: {
+    kind: 'background' | 'portrait'
+    path: string
+    nodes: string[]
+    prompt: string
+  }[] = []
   const cast = new Map<string, string[]>()
   for (const n of p.nodes) {
     if (!['story', 'choice', 'end'].includes(n.kind)) continue
@@ -48,6 +53,7 @@ export function script(p: Project) {
   for (const n of p.nodes) {
     lines.push('### ' + [n.stage, labels[n.kind], names.get(n.id)].filter(Boolean).join(' · '))
     if (n.text) lines.push((n.speaker ? n.speaker + '：' : '') + n.text)
+    if (n.kind === 'story') lines.push('推进 · ' + timingLabel(n))
     if (n.visual) lines.push('场景说明 · ' + n.visual)
     if (isLogic(n.kind))
       lines.push(

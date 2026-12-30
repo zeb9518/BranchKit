@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { projectSchema } from './projectFile'
+import { projectSchema } from '../domain/projectFile'
 import { useStudio } from './store'
 
 export function useBridge() {

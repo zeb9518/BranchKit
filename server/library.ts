@@ -10,8 +10,8 @@ import {
   rmSync,
   existsSync,
 } from 'node:fs'
-import { parseFile, toFile } from '../src/projectFile.ts'
-import type { Project } from '../src/graph.ts'
+import { parseFile, toFile } from '../src/domain/projectFile.ts'
+import type { Project } from '../src/domain/graph.ts'
 
 // Keep local work outside the dev server's static file tree.
 export function library(root: string) {

@@ -5,7 +5,10 @@ export const id = z
   .string()
   .regex(/^[a-zA-Z0-9_-]{1,80}$/)
   .refine((s) => !Object.hasOwn(Object.prototype, s))
-const point = z.strictObject({ x: z.number().min(-1e7).max(1e7), y: z.number().min(-1e7).max(1e7) })
+const point = z.strictObject({
+  x: z.number().min(-1e7).max(1e7),
+  y: z.number().min(-1e7).max(1e7),
+})
 export const variableSchema = z.strictObject({
   id,
   name: z.string().trim().min(1).max(32),
@@ -14,6 +17,15 @@ export const variableSchema = z.strictObject({
 export const kindSchema = z.enum(['start', 'story', 'choice', 'end', 'condition', 'effect', 'random'])
 const port = z.strictObject({ id, label: z.string(), to: id.optional() })
 export const extras = {
+  timing: z
+    .union([
+      z.strictObject({ mode: z.enum(['auto', 'manual', 'skip']) }),
+      z.strictObject({
+        mode: z.literal('timed'),
+        seconds: z.number().min(0.5).max(300),
+      }),
+    ])
+    .optional(),
   stage: z.string().max(40).optional(),
   speaker: z.string().max(40).optional(),
   visual: z.string().optional(),
@@ -62,6 +74,7 @@ export const projectSchema = z
       fail('变量重复')
     if (p.nodes.filter((n) => n.kind === 'start').length !== 1) fail('需要一个开始节点')
     for (const n of p.nodes) {
+      if (n.timing && n.kind !== 'story') fail('仅剧情节点支持推进设置')
       if (n.risk && (n.kind === 'start' || n.kind === 'end')) fail('开始和结束节点不支持提前结局')
       const total = n.ports.length
       if (
@@ -81,7 +94,11 @@ export const fileSchema = z.strictObject({
   project: projectSchema,
 })
 export function toFile(p: Project) {
-  return { format: 'branchkit.studio' as const, version: 1 as const, project: projectSchema.parse(p) }
+  return {
+    format: 'branchkit.studio' as const,
+    version: 1 as const,
+    project: projectSchema.parse(p),
+  }
 }
 export function parseFile(input: unknown): Project {
   const result = fileSchema.safeParse(input)

@@ -1,7 +1,7 @@
 import { CornerDownRight } from 'lucide-react'
-import { Badge } from './Cards'
-import { labels, type Block, type Port } from './graph'
-import { Select } from './Select'
+import { Badge } from '../shared/NodeBadge'
+import { labels, type Block, type Port } from '../domain/graph'
+import { Select } from '../shared/Select'
 
 export function TargetPicker({
   nodes,

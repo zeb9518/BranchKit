@@ -2,7 +2,7 @@ import { buildSync } from 'esbuild'
 import { resolve } from 'node:path'
 export function bundle(root: string) {
   return buildSync({
-    entryPoints: [resolve(root, 'src/canvas.ts')],
+    entryPoints: [resolve(root, 'src/player/canvas.ts')],
     bundle: true,
     write: false,
     platform: 'browser',
