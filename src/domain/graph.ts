@@ -1,4 +1,11 @@
-import { choiceState, compare, conditionRules, type ChoiceCondition } from './choices.ts'
+import {
+  conditionRules,
+  conditionLabel,
+  meetsCondition,
+  nodeCondition,
+  type ConditionGroup,
+} from './conditions.ts'
+import { choiceState, type ChoiceCondition } from './choices.ts'
 import { distribution, randomPort, timeoutPort } from './branches.ts'
 export const labels = {
   start: '开始',
@@ -25,6 +32,7 @@ export type Block = {
   title: string
   text: string
   stage?: string
+  condition?: ConditionGroup
   timeout?: { seconds: number; portId: string }
   timing?: { mode: 'manual' | 'skip' | 'auto' } | { mode: 'timed'; seconds: number }
   speaker?: string
@@ -74,7 +82,6 @@ const baseHeight = (n: Block) =>
             ? 107
             : 123
 export const isMulti = (k: Kind) => k === 'choice' || k === 'random'
-export const isLogic = (k: Kind) => k === 'effect' || k === 'condition'
 export function block(kind: Kind, x: number, y: number, variable = ''): Block {
   const names =
     kind === 'end'
@@ -93,7 +100,7 @@ export function block(kind: Kind, x: number, y: number, variable = ''): Block {
     ports: names.map((label) => ({ id: uid(), label })),
     variable,
     op: kind === 'effect' ? '+=' : '≥',
-    value: kind === 'effect' ? 1 : 60,
+    value: kind === 'effect' ? 1 : 0,
   }
 }
 export function blank(name: string, genre: string): Project {
@@ -125,6 +132,7 @@ export function demo(life = false): Project {
     life ? '学长把你的作品集交给了心仪已久的工作室。' : '守山弟子认出信上印记，领你穿过云雾缭绕的石阶。',
   )
   const d = make('condition', 572, 155, life ? '经验判断' : '灵力判定')
+  d.value = 60
   const e = make('effect', 572, 368, life ? '积累经验' : '潜心修炼')
   e.value = 10
   const f = make(
@@ -207,7 +215,13 @@ export function validate(p: Project): Issue[] {
     if (n.timeout && !timeoutPort(n)) fail('请选择有效的超时默认选项')
     if (!n.title.trim()) fail('请填写标题')
     if (['story', 'choice', 'end'].includes(n.kind) && !n.text.trim()) fail('请填写内容')
-    if (isLogic(n.kind) && !variables.has(n.variable)) fail('请选择有效变量')
+    if (n.kind === 'effect' && !variables.has(n.variable)) fail('请选择有效变量')
+    if (n.kind === 'condition') {
+      const rules = conditionRules(nodeCondition(n))
+      if (!rules.length) fail('至少需要一条判断条件')
+      const missing = rules.findIndex((rule) => !variables.has(rule.variable))
+      if (missing !== -1) fail('请为第 ' + (missing + 1) + ' 条判断条件选择有效变量')
+    }
     if (isMulti(n.kind) && n.ports.length < 2) fail('至少需要两个分支')
     for (const port of n.ports) {
       if (
@@ -255,10 +269,6 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
   const values = { ...s.values }
   let port = n.ports[0],
     note = ''
-  const key = n.variable,
-    x = values[key],
-    v = n.value
-  const name = p.variables.find((item) => item.id === key)?.name
   if (n.kind === 'choice') {
     const { options, timeout } = choiceState(n, values, p.variables)
     const selected =
@@ -272,11 +282,15 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
     note = port.label
   }
   if (n.kind === 'condition') {
-    const yes = compare(x, n.op, v)
-    port = n.ports[yes ? 0 : 1]
-    note = name + ' ' + x + ' ' + n.op + ' ' + v + ' · ' + port.label
+    const condition = nodeCondition(n)
+    port = n.ports[meetsCondition(condition, values) ? 0 : 1]
+    note = conditionLabel(condition, p.variables, values) + ' · ' + port.label
   }
   if (n.kind === 'effect') {
+    const key = n.variable,
+      x = values[key],
+      v = n.value
+    const name = p.variables.find((item) => item.id === key)?.name
     values[key] = n.op === '+=' ? x + v : n.op === '-=' ? x - v : v
     if (!Number.isFinite(values[key])) throw Error('数值超出范围')
     note = name + ' ' + x + ' → ' + values[key]

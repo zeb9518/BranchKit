@@ -1,4 +1,5 @@
-import { choiceState, conditionLabel } from '../domain/choices.ts'
+import { conditionLabel } from '../domain/conditions.ts'
+import { choiceState } from '../domain/choices.ts'
 import { branchLabel } from '../domain/branches.ts'
 import { duration, readingTimer, toScene } from './playback.ts'
 import { initial, type Project, type Step } from '../domain/graph.ts'

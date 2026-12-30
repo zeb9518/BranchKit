@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { choiceState, compare, defaultCondition, operators } from '../src/domain/choices.ts'
+import { compare, operators } from '../src/domain/conditions.ts'
+import { choiceState, defaultCondition } from '../src/domain/choices.ts'
 import { advance, demo, initial, validate } from '../src/domain/graph.ts'
 import { parseFile, playable, toFile } from '../src/domain/projectFile.ts'
 import { script } from '../src/export/handoff.ts'

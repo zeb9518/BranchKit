@@ -1,4 +1,6 @@
-import { OptionCondition, comparisons, VariableSelect } from './OptionCondition'
+import { OptionCondition } from './OptionCondition'
+import { ConditionEditor, VariableSelect } from './ConditionEditor'
+import { nodeCondition, setNodeCondition } from '../domain/conditions'
 import { branchLabel, distribution, removePort } from '../domain/branches'
 import { ChoiceTimeout, ProbabilitySummary, ProbabilityField } from './BranchSettings'
 import { Select } from '../shared/Select'
@@ -18,16 +20,7 @@ import {
 } from 'lucide-react'
 import { TargetPicker } from './TargetPicker'
 import { Badge } from '../shared/NodeBadge'
-import {
-  block,
-  uid,
-  isLogic,
-  isMulti,
-  labels,
-  validate,
-  type Project,
-  type Block,
-} from '../domain/graph'
+import { block, uid, isMulti, labels, validate, type Project, type Block } from '../domain/graph'
 import { useStudio } from '../workspace/store'
 
 export function Panel({
@@ -112,7 +105,28 @@ export function Inspector({
       )}
       {n.kind === 'choice' && <ChoiceTimeout node={n} patch={patch} />}
       {n.kind === 'story' && <StoryTiming node={n} patch={patch} />}
-      {isLogic(n.kind) && (
+      {n.kind === 'condition' && (
+        <div className="node-condition">
+          {p.variables.length ? (
+            <ConditionEditor
+              variables={p.variables}
+              condition={nodeCondition(n)}
+              change={(next, index) =>
+                patch(
+                  (m) => setNodeCondition(m, next),
+                  index === undefined ? undefined : 'condition' + index,
+                )
+              }
+            />
+          ) : (
+            <button className="secondary wide" onClick={() => variable()}>
+              <Plus size={15} />
+              添加变量
+            </button>
+          )}
+        </div>
+      )}
+      {n.kind === 'effect' && (
         <>
           <label>
             项目变量
@@ -129,20 +143,16 @@ export function Inspector({
             </button>
           )}
           <label>
-            {n.kind === 'condition' ? '判断条件' : '赋值方式'}
+            赋值方式
             <div className="row">
               <Select
-                label={n.kind === 'condition' ? '判断条件' : '赋值方式'}
+                label="赋值方式"
                 value={n.op}
-                options={
-                  n.kind === 'condition'
-                    ? comparisons
-                    : [
-                        ['+=', '增加'],
-                        ['-=', '减少'],
-                        ['=', '设为'],
-                      ].map(([op, hint]) => ({ value: op, label: op, hint }))
-                }
+                options={[
+                  ['+=', '增加'],
+                  ['-=', '减少'],
+                  ['=', '设为'],
+                ].map(([op, hint]) => ({ value: op, label: op, hint }))}
                 change={(op) => patch((m) => (m.op = op))}
               />
               <input

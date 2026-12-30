@@ -1,3 +1,4 @@
+import { setNodeCondition } from '../src/domain/conditions.ts'
 import { choiceState } from '../src/domain/choices.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -96,7 +97,7 @@ server.registerTool(
   'branchkit_create',
   {
     description:
-      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，choice/random 至少两个，end 零个。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。story 的 timing.mode 可选 auto（默认按字数）、timed（timing.seconds 为 0.5–300 秒）、manual、skip。random 的 ports[].probability 为 0–100 的百分比，保留两位小数，省略则均分剩余概率。choice 可用 timeout.seconds（1–300 整秒）和 timeout.defaultOption（从 1 起的选项序号）。choice 的 ports[].condition 可指定 variable（项目变量 ID）、op（≥、>、=、≤、<、≠）、value（阈值）、unmet（disable 置灰、hide 隐藏）。组合条件使用 {match, rules, unmet}，match 为 all（全部满足）或 any（满足任意），rules 为非空数组，每项含 variable、op、value。多条支线可指向同一个后续节点汇合。',
+      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，单条判断使用 variable、op、value，多条使用节点的 condition: {match, rules}，不含 unmet。choice/random 至少两个，end 零个。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。story 的 timing.mode 可选 auto（默认按字数）、timed（timing.seconds 为 0.5–300 秒）、manual、skip。random 的 ports[].probability 为 0–100 的百分比，保留两位小数，省略则均分剩余概率。choice 可用 timeout.seconds（1–300 整秒）和 timeout.defaultOption（从 1 起的选项序号）。choice 的 ports[].condition 可指定 variable（项目变量 ID）、op（≥、>、=、≤、<、≠）、value（阈值）、unmet（disable 置灰、hide 隐藏）。组合条件使用 {match, rules, unmet}，match 为 all（全部满足）或 any（满足任意），rules 为非空数组，每项含 variable、op、value。多条支线可指向同一个后续节点汇合。',
     inputSchema: {
       name: z.string().trim().min(1).max(32),
       genre: z.string().max(16).default(''),
@@ -116,6 +117,11 @@ server.registerTool(
           label: o.label ?? base.ports[i]?.label ?? '分支 ' + (i + 1),
         }))
         const node = { ...base, ...data, ports: outlets }
+        if (node.kind === 'condition') {
+          if (node.condition) setNodeCondition(node, node.condition)
+          else if (data.value === undefined)
+            node.value = variables.find((v) => v.id === node.variable)?.value ?? 0
+        }
         if (timeout) {
           const target = outlets[timeout.defaultOption - 1]
           if (!target || data.kind !== 'choice') throw Error('限时选择需要有效的默认选项')

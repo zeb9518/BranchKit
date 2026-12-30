@@ -22,6 +22,7 @@ export function bridge(): Plugin {
         this.addWatchFile(root + '/src/player/canvas.ts')
         this.addWatchFile(root + '/src/domain/graph.ts')
         this.addWatchFile(root + '/src/domain/choices.ts')
+        this.addWatchFile(root + '/src/domain/conditions.ts')
         this.addWatchFile(root + '/src/domain/branches.ts')
         this.addWatchFile(root + '/src/player/playback.ts')
         return 'export default ' + JSON.stringify(bundle(root))

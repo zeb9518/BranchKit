@@ -1,7 +1,7 @@
-import { conditionLabel } from '../domain/choices.ts'
+import { conditionLabel, nodeCondition } from '../domain/conditions.ts'
 import { distribution, formatPercent, timeoutPort } from '../domain/branches.ts'
 import { timingLabel } from '../player/playback.ts'
-import { labels, isLogic, type Project } from '../domain/graph.ts'
+import { labels, type Project } from '../domain/graph.ts'
 
 export function assets(p: Project) {
   const entries: {
@@ -66,7 +66,8 @@ export function script(p: Project) {
           (timeoutPort(n)?.condition ? '，不可用时改选首个可用项' : ''),
       )
     if (n.visual) lines.push('场景说明 · ' + n.visual)
-    if (isLogic(n.kind))
+    if (n.kind === 'condition') lines.push('判断 · ' + conditionLabel(nodeCondition(n), p.variables))
+    if (n.kind === 'effect')
       lines.push(
         '变量 · ' + p.variables.find((v) => v.id === n.variable)?.name + ' ' + n.op + ' ' + n.value,
       )

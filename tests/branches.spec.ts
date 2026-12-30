@@ -390,3 +390,96 @@ mcpTest('MCP 与 HTML 导出按组合条件筛选选项，限时默认项未解�
   await page.clock.fastForward(2100)
   await expect(canvas).toHaveAttribute('aria-label', /云游/)
 })
+
+test('条件节点可切换全部和任意，删除第一条保留第二条与原有出口', async ({ page }) => {
+  await page.goto('/')
+  const card = page.locator('.card.condition')
+  await card.click()
+  await button(page, '添加条件').click()
+  await expect(button(page, '满足全部')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByLabel('触发数值').nth(1)).toHaveValue('8')
+  await expect(card).toContainText('灵力 ≥ 60 且 悟性 ≥ 8')
+  await expect(button(page, '置灰')).toHaveCount(0)
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await button(page, '参加入门试炼').click()
+  await expect(page.locator('.type-label')).toContainText('散修之路')
+  await expect(page.locator('.timeline')).toContainText('· 不满足')
+  await button(page, '结束测试').click()
+  await card.click()
+  await button(page, '满足任意').click()
+  await page.reload()
+  await expect(card).toContainText('灵力 ≥ 60 或 悟性 ≥ 8')
+  await page.locator('.var').filter({ hasText: '悟性' }).click()
+  await page.getByTitle('删除变量').click()
+  await expect(page.getByRole('alert')).toContainText('仍有节点使用')
+  await button(page, '取消').click()
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await button(page, '参加入门试炼').click()
+  await expect(page.locator('.type-label')).toContainText('拜入仙门')
+  await expect(page.locator('.timeline')).toContainText('· 满足')
+  await button(page, '结束测试').click()
+  await card.click()
+  await button(page, '移除条件 1').click()
+  await expect(button(page, '项目变量')).toContainText('悟性')
+  await expect(page.getByLabel('触发数值')).toHaveValue('8')
+  await expect(button(page, '满足任意')).toHaveCount(0)
+  await expect(page.locator('.target-line button')).toHaveText(['拜入仙门', '散修之路'])
+})
+
+mcpTest('MCP 创建组合判断节点并导出 HTML，按满足与不满足自动分流', async ({ page, call }) => {
+  for (const match of ['all', 'any']) {
+    const { projectId } = await call('create', {
+      name: '检票' + match,
+      variables: [
+        { id: 'cash', name: '余额', value: 100 },
+        { id: 'time', name: '时间', value: 20 },
+      ],
+      nodes: [
+        { kind: 'start', id: 's', title: '开始', ports: [{ to: 'c' }] },
+        {
+          kind: 'condition',
+          id: 'c',
+          title: '检票',
+          condition: {
+            match,
+            rules: [
+              { variable: 'cash', op: '≥', value: 101 },
+              { variable: 'time', op: '≥', value: 20 },
+            ],
+          },
+          ports: [{ to: 'y' }, { to: 'n' }],
+        },
+        { kind: 'end', id: 'y', title: '进站' },
+        { kind: 'end', id: 'n', title: '改签' },
+      ],
+    })
+    const expected = match === 'all' ? '改签' : '进站'
+    const play = await call('play', { projectId })
+    expect(play.trace.at(-1).title).toBe(expected)
+    const { path } = await call('export', { projectId, format: 'html' })
+    await page.goto(pathToFileURL(path).href)
+    await expect(page.locator('canvas')).toHaveAttribute('aria-label', new RegExp(expected))
+  }
+})
+
+test('空白项目新建判断时可创建变量，按初始值设置首条规则，支持同一属性上下限', async ({ page }) => {
+  await page.goto('/')
+  await button(page, '新建项目').first().click()
+  await page.getByLabel('项目名称').fill('选车')
+  await button(page, '创建项目').click()
+  await page.locator('.library-item').filter({ hasText: '条件判断' }).click()
+  await page.locator('.node-condition').getByText('添加变量').click()
+  await page.getByLabel('变量名称').fill('预算')
+  await page.getByLabel('初始值').fill('12.5')
+  await button(page, '保存').click()
+  await expect(page.getByLabel('触发数值')).toHaveValue('12.5')
+  await button(page, '添加条件').click()
+  const second = page.getByRole('group', { name: '条件 2' })
+  await second.getByLabel('判断条件').click()
+  await page.getByRole('option', { name: /^< 小于$/ }).click()
+  await second.getByLabel('触发数值').fill('20')
+  await page.reload()
+  await expect(page.locator('.card.condition')).toContainText('预算 ≥ 12.5 且 预算 < 20')
+})

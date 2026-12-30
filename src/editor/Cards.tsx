@@ -1,4 +1,4 @@
-import { conditionLabel } from '../domain/choices'
+import { conditionLabel, nodeCondition } from '../domain/conditions'
 import { branchLabel, distribution, formatPercent } from '../domain/branches'
 import { Badge } from '../shared/NodeBadge'
 import { useEffect } from 'react'
@@ -32,6 +32,7 @@ export type CardNode = Node<
 export function Card({ id, data, selected }: NodeProps<CardNode>) {
   const { block: n, problem, running } = data
   const variable = data.variables.find((v) => v.id === n.variable)?.name
+  const formula = n.kind === 'condition' ? conditionLabel(nodeCondition(n), data.variables) : ''
   const chances = n.kind === 'random' ? distribution(n.ports) : undefined
   const update = useUpdateNodeInternals()
   useEffect(() => {
@@ -128,11 +129,9 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
       )}
       {n.kind === 'condition' && (
         <div className="outputs conditions">
-          <div className="branch">
-            <b>IF</b>
-            <span>
-              {variable || '未选择变量'} {n.op} {n.value}
-            </span>
+          <div className="branch" title={formula}>
+            <b>{n.condition ? (n.condition.match === 'all' ? '全部' : '任意') : 'IF'}</b>
+            <span>{formula}</span>
             {outlet(0)}
           </div>
           <div className="branch">

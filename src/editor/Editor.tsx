@@ -1,4 +1,5 @@
-import { conditionRules, defaultCondition } from '../domain/choices'
+import { usesVariable, defaultRule, setNodeCondition } from '../domain/conditions'
+import { defaultCondition } from '../domain/choices'
 import { CanvasTools } from './CanvasTools'
 import { dragType } from './drag'
 import { incomingRoutes, addSideStory } from '../domain/routes'
@@ -306,8 +307,9 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
       kind,
       pos.x - width(kind) / 2,
       pos.y - 45,
-      ['effect', 'condition'].includes(kind) ? p.variables[0]?.id : undefined,
+      kind === 'effect' ? p.variables[0]?.id : undefined,
     )
+    if (kind === 'condition' && p.variables.length) setNodeCondition(n, defaultRule(p.variables[0]))
     if (preset === 'timedChoice') {
       n.title = labels.timedChoice
       n.timeout = defaultTimeout(n)
@@ -422,7 +424,8 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         const n = q.nodes.find((a) => a.id === selected)
         const port = n?.ports.find((o) => o.id === conditionPort.current)
         if (port && n?.kind === 'choice') port.condition = defaultCondition(v)
-        if (n && !n.variable && ['condition', 'effect'].includes(n.kind)) n.variable = v.id
+        if (n?.kind === 'condition' && !n.variable && !n.condition) setNodeCondition(n, defaultRule(v))
+        if (n?.kind === 'effect' && !n.variable) n.variable = v.id
       })
     } else if (popup === 'rename' || popup === 'new' || popup === 'copy') {
       const result = projectFromForm(data, popup, p)
@@ -1317,19 +1320,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
                       className="icon danger"
                       title="删除变量"
                       onClick={() => {
-                        if (
-                          p.nodes.some(
-                            (n) =>
-                              (n.variable === variable.id && ['condition', 'effect'].includes(n.kind)) ||
-                              n.ports.some(
-                                (o) =>
-                                  o.condition &&
-                                  conditionRules(o.condition).some(
-                                    (rule) => rule.variable === variable.id,
-                                  ),
-                              ),
-                          )
-                        ) {
+                        if (p.nodes.some((n) => usesVariable(n, variable.id))) {
                           setError('仍有节点使用该变量，请先更换引用')
                           return
                         }
