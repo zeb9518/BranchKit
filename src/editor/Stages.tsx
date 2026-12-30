@@ -49,6 +49,11 @@ export function StageEditor({
         if (stage && n.stage === stage) delete n.stage
         if (!remove && chosen.includes(n.id)) n.stage = name.trim()
       }
+      for (const note of q.notes ?? []) {
+        if (!stage || note.stage !== stage) continue
+        if (remove) delete note.stage
+        else note.stage = name.trim()
+      }
     })
     close()
   }

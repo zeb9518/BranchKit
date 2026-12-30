@@ -13,12 +13,14 @@ import {
   layout,
   validate,
   advance,
+  stepBudget,
   initial,
   uid,
   type Project,
 } from '../src/domain/graph.ts'
 import {
   extras,
+  eventFields,
   id,
   kindSchema,
   probability,
@@ -30,6 +32,10 @@ import {
   playable,
 } from '../src/domain/projectFile.ts'
 import { offline, sourceZip } from '../src/export/doubridge.ts'
+import { inkArt, inkTemplate } from './wenxian/template.ts'
+import { playInk } from './wenxian/play.ts'
+import { renderInk, inkPackage } from '../src/wenxian/render.ts'
+import { artwork } from '../src/wenxian/art.ts'
 import { assets, script } from '../src/export/handoff.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -88,7 +94,13 @@ const scene = z.strictObject({
   value: z.number().optional(),
   ports: z
     .array(
-      z.strictObject({ label: z.string().optional(), to: id, probability, condition: choiceCondition }),
+      z.strictObject({
+        label: z.string().optional(),
+        to: id,
+        probability,
+        condition: choiceCondition,
+        ...eventFields,
+      }),
     )
     .max(256)
     .optional(),
@@ -97,7 +109,7 @@ server.registerTool(
   'branchkit_create',
   {
     description:
-      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，单条判断使用 variable、op、value，多条使用节点的 condition: {match, rules}，不含 unmet。choice/random 至少两个，end 零个。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。story 的 timing.mode 可选 auto（默认按字数）、timed（timing.seconds 为 0.5–300 秒）、manual、skip。random 的 ports[].probability 为 0–100 的百分比，保留两位小数，省略则均分剩余概率。choice 可用 timeout.seconds（1–300 整秒）和 timeout.defaultOption（从 1 起的选项序号）。choice 的 ports[].condition 可指定 variable（项目变量 ID）、op（≥、>、=、≤、<、≠）、value（阈值）、unmet（disable 置灰、hide 隐藏）。组合条件使用 {match, rules, unmet}，match 为 all（全部满足）或 any（满足任意），rules 为非空数组，每项含 variable、op、value。多条支线可指向同一个后续节点汇合。',
+      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，单条判断使用 variable、op、value，多条使用节点的 condition: {match, rules}，不含 unmet。choice/random/event 至少两个，end 零个。loop 的 value 为 1 至 1000 的次数，按循环体和用尽出口排序，回路须经过循环体出口。event 按 weight 正权重抽取条件满足且冷却完成的事件，cooldown 表示接下来跳过的进入次数，最后一个出口为无条件兜底。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。story 的 timing.mode 可选 auto（默认按字数）、timed（timing.seconds 为 0.5–300 秒）、manual、skip。random 的 ports[].probability 为 0–100 的百分比，保留两位小数，省略则均分剩余概率。choice 可用 timeout.seconds（1–300 整秒）和 timeout.defaultOption（从 1 起的选项序号）。choice 的 ports[].condition 可指定 variable（项目变量 ID）、op（≥、>、=、≤、<、≠）、value（阈值）、unmet（disable 置灰、hide 隐藏）。组合条件使用 {match, rules, unmet}，match 为 all（全部满足）或 any（满足任意），rules 为非空数组，每项含 variable、op、value。多条支线可指向同一个后续节点汇合。',
     inputSchema: {
       name: z.string().trim().min(1).max(32),
       genre: z.string().max(16).default(''),
@@ -146,18 +158,21 @@ server.registerTool(
   'branchkit_play',
   {
     description:
-      '按当前可见选项序号（从 1 开始，含置灰项）执行剧情。disabledOptions 中的选项不可选，0 模拟限时选择超时，遇到未提供的选择时暂停。draws 为每次随机或提前结局判定的 [0,1) 样本。',
+      '按当前可见选项序号（从 1 开始，含置灰项）执行剧情。disabledOptions 中的选项不可选，0 模拟限时选择超时，遇到未提供的选择时暂停。普通项目的 draws 为每次随机或提前结局判定的 [0,1) 样本。水墨版使用 seed 重放出生和事件，默认为 1。',
     inputSchema: {
       ...projectId,
       choices: z.array(z.number().int().nonnegative()).default([]),
+      seed: z.number().int().positive().optional(),
       draws: z.array(z.number().min(0).lt(1)).default([]),
     },
   },
-  ({ projectId, choices, draws }) => {
+  ({ projectId, choices, draws, seed }) => {
     const p = playable(get(projectId))
+    if (p.player) return result(playInk(p, seed ?? 1, choices))
     const trace = []
     let step = initial(p)
-    for (let i = 0; i < p.nodes.length; i++) {
+    const budget = stepBudget(p)
+    for (let i = 0; i < budget; i++) {
       const n = p.nodes.find((n) => n.id === step.id)!
       trace.push({ id: n.id, title: n.title, note: step.note })
       const state = n.kind === 'choice' ? choiceState(n, step.values, p.variables) : undefined
@@ -193,7 +208,10 @@ server.registerTool(
   },
   ({ projectId }) => {
     const p = playable(get(projectId))
-    return result({ script: script(p), assets: assets(p) })
+    return result({
+      script: script(p),
+      assets: p.player ? artwork(p).map((a) => ({ ...a, path: 'assets/' + a.id + '.webp' })) : assets(p),
+    })
   },
 )
 server.registerTool(
@@ -215,6 +233,17 @@ server.registerTool(
       doubridge: 'doubridge.zip',
     }[format]
     const path = join(db.exportsDir, uid() + '.' + suffix)
+    if (p.player && format !== 'json') {
+      if (format === 'doubridge')
+        throw Error('水墨版支持独立 HTML 和 handoff 交接包，使用 DOM 显示对话。')
+      const checked = playable(p)
+      const template = inkTemplate(root),
+        art = inkArt(root)
+      const data =
+        format === 'html' ? renderInk(template, checked, { art }) : inkPackage(template, checked, art)
+      writeFileSync(path, data, { flag: 'wx', mode: 0o600 })
+      return result({ path, format })
+    }
     const file =
       format === 'json'
         ? JSON.stringify(toFile(p), null, 2)

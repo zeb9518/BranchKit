@@ -8,7 +8,9 @@ export function OptionCondition({
   variables,
   createVariable,
   change,
+  event = false,
 }: {
+  event?: boolean
   condition?: ChoiceCondition
   variables: Variable[]
   createVariable: () => void
@@ -32,25 +34,27 @@ export function OptionCondition({
         change={(next, index) => change({ ...next, unmet: condition.unmet }, index)}
         remove={() => change()}
       />
-      <div className="condition-mode">
-        不满足时
-        <div role="group" aria-label="不满足时">
-          <button
-            aria-pressed={condition.unmet === 'disable'}
-            onClick={() => change({ ...condition, unmet: 'disable' })}
-          >
-            <LockKeyhole size={12} />
-            置灰
-          </button>
-          <button
-            aria-pressed={condition.unmet === 'hide'}
-            onClick={() => change({ ...condition, unmet: 'hide' })}
-          >
-            <EyeOff size={13} />
-            隐藏
-          </button>
+      {!event && (
+        <div className="condition-mode">
+          不满足时
+          <div role="group" aria-label="不满足时">
+            <button
+              aria-pressed={condition.unmet === 'disable'}
+              onClick={() => change({ ...condition, unmet: 'disable' })}
+            >
+              <LockKeyhole size={12} />
+              置灰
+            </button>
+            <button
+              aria-pressed={condition.unmet === 'hide'}
+              onClick={() => change({ ...condition, unmet: 'hide' })}
+            >
+              <EyeOff size={13} />
+              隐藏
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

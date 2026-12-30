@@ -26,11 +26,13 @@ import { outputs, uid, type Project, width, height, validate } from '../domain/g
 import { freeName, parseFile, toFile } from '../domain/projectFile'
 import { useStudio } from '../workspace/store'
 import { offline, sourceZip } from '../export/doubridge'
+import { embedded, nodeArtScript } from '../assets/catalog'
+import { exportInk } from '../wenxian/studio'
 import runtime from 'virtual:branchkit-canvas'
 import './projects.css'
 
 type Page = 'list' | 'trash' | 'export' | 'remove' | 'purge' | 'rename' | 'copy' | 'new'
-export type LibraryPage = 'list' | 'preview' | 'export'
+export type LibraryPage = 'assets' | 'list' | 'preview' | 'export'
 
 function MiniGraph({ p }: { p: Project }) {
   const nodes = p.nodes.map((n) => ({
@@ -90,13 +92,16 @@ function MiniGraph({ p }: { p: Project }) {
     </svg>
   )
 }
-function download(p: Project, type: 'json' | 'html' | 'zip' | 'handoff') {
+async function download(p: Project, type: 'json' | 'html' | 'zip' | 'handoff') {
+  const player = !p.player && type !== 'json' ? nodeArtScript(p, await embedded(p)) + runtime : runtime
   const payload =
     type === 'json'
       ? JSON.stringify(toFile(p), null, 2)
-      : type === 'html'
-        ? offline(p, runtime)
-        : new Uint8Array(sourceZip(p, runtime, type === 'handoff'))
+      : p.player
+        ? await exportInk(p, type === 'html')
+        : type === 'html'
+          ? offline(p, player)
+          : new Uint8Array(sourceZip(p, player, type === 'handoff'))
   const url = URL.createObjectURL(
     new Blob([payload], {
       type:
@@ -156,7 +161,7 @@ export function Projects({
   online,
   close: finish,
 }: {
-  entry: Exclude<LibraryPage, 'preview'>
+  entry: Exclude<LibraryPage, 'preview' | 'assets'>
   online: boolean
   close: () => void
 }) {
@@ -208,9 +213,9 @@ export function Projects({
       fail(e instanceof SyntaxError ? '无法解析 JSON，请检查文件内容。' : (e as Error).message)
     }
   }
-  function save(type: 'json' | 'html' | 'zip' | 'handoff') {
+  async function save(type: 'json' | 'html' | 'zip' | 'handoff') {
     try {
-      download(project!, type)
+      await download(project!, type)
       fail('')
     } catch (e) {
       fail((e as Error).message)
@@ -462,30 +467,38 @@ export function Projects({
               <FileArchive />
               <span>
                 剧本与素材交接包
-                <small>剧本、素材生成清单、预览与小站源工程</small>
+                <small>
+                  {project.player
+                    ? '对白、立绘、场景、可编辑项目与离线水墨版'
+                    : '剧本、素材生成清单、预览与小站源工程'}
+                </small>
               </span>
               <Download />
             </button>
-            <button className="format" disabled={!!problems.length} onClick={() => save('zip')}>
-              <FileArchive />
-              <span>
-                抖音小站源工程 ZIP
-                <small>竖屏 Canvas，待官方 CLI 校验打包</small>
-              </span>
-              <Download />
-            </button>
+            {!project.player && (
+              <button className="format" disabled={!!problems.length} onClick={() => save('zip')}>
+                <FileArchive />
+                <span>
+                  抖音小站源工程 ZIP
+                  <small>竖屏 Canvas，待官方 CLI 校验打包</small>
+                </span>
+                <Download />
+              </button>
+            )}
             {problems.length > 0 ? (
               <p role="alert">有 {problems.length} 个流程问题，请修复后再导出互动作品。</p>
             ) : (
               <p>
                 互动作品不包含编辑便签。
-                <a
-                  href="https://creator.douyin.com/doubridge/portal/guide"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  抖音小站创作指引 ↗
-                </a>
+                {!project.player && (
+                  <a
+                    href="https://creator.douyin.com/doubridge/portal/guide"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    抖音小站创作指引 ↗
+                  </a>
+                )}
               </p>
             )}
           </div>

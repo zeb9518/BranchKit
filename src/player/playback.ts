@@ -1,4 +1,4 @@
-import { advance, type Block, type Project, type Step } from '../domain/graph.ts'
+import { advance, stepBudget, type Block, type Project, type Step } from '../domain/graph.ts'
 
 export function storyMode(n: Block) {
   return n.timing?.mode ?? 'auto'
@@ -25,14 +25,15 @@ export function isScene(n: Block) {
 // Keep every transition for debugging, including automatic conditions and skipped events.
 export function toScene(project: Project, current: Step, choice?: string | null, draw = Math.random) {
   const steps: Step[] = []
-  for (let i = 0; i < project.nodes.length; i++) {
+  const budget = stepBudget(project)
+  for (let i = 0; i < budget; i++) {
     current = advance(project, current, i === 0 ? choice : undefined, draw)
     steps.push(current)
     const node = project.nodes.find((n) => n.id === current.id)
     if (!node) throw Error('未找到目标节点')
     if (isScene(node)) return steps
   }
-  throw Error('流程存在循环')
+  throw Error('自动推进超出安全步数，请检查循环出口')
 }
 
 // The deadline belongs to the scene, independent of redraws and option pagination.

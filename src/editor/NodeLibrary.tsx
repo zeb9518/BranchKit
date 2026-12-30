@@ -84,7 +84,7 @@ export function NodeLibrary({
       </div>
       <div className="scroll">
         {bank('基础节点', ['start', 'story', 'choice', 'timedChoice', 'end'])}
-        {bank('逻辑节点', ['condition', 'effect', 'random'])}
+        {bank('逻辑节点', ['condition', 'effect', 'random', 'loop', 'event'])}
         {!kinds.some((k) => labels[k].includes(filter.trim())) && <p>没有匹配的节点</p>}
         <section className="variables">
           <div className="caption">

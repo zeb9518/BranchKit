@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "wenxian": "node --experimental-strip-types server/wenxian/package.ts",
+    "wenxian:sim": "node --experimental-strip-types server/wenxian/inkSimulate.ts",
+    "wenxian:sim:v01": "node --experimental-strip-types server/wenxian/simulate.ts",
     "build": "tsc --noEmit && vite build",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "preview": "vite preview",

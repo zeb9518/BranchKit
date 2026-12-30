@@ -15,7 +15,21 @@ export const variableSchema = z.strictObject({
   name: z.string().trim().min(1).max(32),
   value: z.number(),
 })
-export const kindSchema = z.enum(['start', 'story', 'choice', 'end', 'condition', 'effect', 'random'])
+export const kindSchema = z.enum([
+  'start',
+  'story',
+  'choice',
+  'end',
+  'condition',
+  'effect',
+  'random',
+  'loop',
+  'event',
+])
+export const eventFields = {
+  weight: z.number().positive().max(1000000).optional(),
+  cooldown: z.number().int().min(0).max(1000).optional(),
+}
 export const probability = z.number().min(0).max(100).multipleOf(0.01).optional()
 export const timeoutSeconds = z.number().int().min(1).max(300)
 const rule = z.strictObject({ variable: id, op: z.enum(operators), value: z.number() })
@@ -23,6 +37,10 @@ const group = z.strictObject({ match: z.enum(['all', 'any']), rules: z.array(rul
 const unmet = z.enum(['disable', 'hide'])
 export const choiceCondition = z.union([rule.extend({ unmet }), group.extend({ unmet })]).optional()
 const port = z.strictObject({
+  ...eventFields,
+  action: z.number().int().min(0).max(255).optional(),
+  reply: z.string().optional(),
+  failure: z.string().optional(),
   id,
   label: z.string(),
   to: id.optional(),
@@ -42,10 +60,20 @@ export const extras = {
     .optional(),
   stage: z.string().max(40).optional(),
   speaker: z.string().max(40).optional(),
+  objective: z.string().max(80).optional(),
+  encounter: id.optional(),
+  ending: id.optional(),
   visual: z.string().optional(),
   risk: z.strictObject({ chance: z.number().positive().max(100), to: id }).optional(),
 }
 const node = z.strictObject({
+  media: z
+    .strictObject({
+      background: id.optional(),
+      portrait: id.optional(),
+      character: z.string().max(40).optional(),
+    })
+    .optional(),
   id,
   kind: kindSchema,
   ...extras,
@@ -59,6 +87,7 @@ const node = z.strictObject({
   value: z.number(),
 })
 const note = z.strictObject({
+  stage: z.string().max(40).optional(),
   id,
   position: point,
   width: z.number().positive().max(1e5),
@@ -68,6 +97,8 @@ const note = z.strictObject({
 })
 export const projectSchema = z
   .strictObject({
+    player: z.literal('wenxian').optional(),
+    libraries: z.array(id).max(256).optional(),
     id,
     name: z.string().trim().min(1).max(32),
     genre: z.string().max(16),
@@ -92,16 +123,19 @@ export const projectSchema = z
       if (n.timeout && (n.kind !== 'choice' || !n.ports.some((o) => o.id === n.timeout!.portId)))
         fail('限时选择需要有效的默认选项')
       if (n.condition && n.kind !== 'condition') fail('仅条件判断节点支持节点级条件组合')
-      if (n.kind !== 'choice' && n.ports.some((o) => o.condition)) fail('仅选项分支可以设置触发条件')
+      if (n.kind !== 'choice' && n.kind !== 'event' && n.ports.some((o) => o.condition))
+        fail('仅选项与动态事件可以设置触发条件')
+      if (n.kind !== 'event' && n.ports.some((o) => o.weight !== undefined || o.cooldown !== undefined))
+        fail('仅动态事件可以设置权重与冷却')
       if (n.kind !== 'random' && n.ports.some((o) => o.probability !== undefined))
         fail('仅随机分支可以设置概率')
       if (n.timing && n.kind !== 'story') fail('仅剧情节点支持推进设置')
       if (n.risk && (n.kind === 'start' || n.kind === 'end')) fail('开始和结束节点不支持提前结局')
       const total = n.ports.length
       if (
-        n.kind === 'choice' || n.kind === 'random'
+        n.kind === 'choice' || n.kind === 'random' || n.kind === 'event'
           ? total < 2
-          : total !== (n.kind === 'condition' ? 2 : n.kind === 'end' ? 0 : 1)
+          : total !== (n.kind === 'condition' || n.kind === 'loop' ? 2 : n.kind === 'end' ? 0 : 1)
       )
         fail('出口数量错误：' + n.title)
       if (n.kind === 'condition' && !operators.some((op) => op === n.op)) fail('判断运算符无效')

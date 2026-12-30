@@ -54,6 +54,8 @@ export function script(p: Project) {
   ]
   for (const n of p.nodes) {
     lines.push('### ' + [n.stage, labels[n.kind], names.get(n.id)].filter(Boolean).join(' · '))
+    if (n.objective) lines.push('当前任务 · ' + n.objective)
+    if (n.kind === 'loop') lines.push('最多进入循环体 ' + n.value + ' 次，之后走第二个出口。')
     if (n.text) lines.push((n.speaker ? n.speaker + '：' : '') + n.text)
     if (n.kind === 'story') lines.push('推进 · ' + timingLabel(n))
     if (n.timeout)
@@ -85,9 +87,16 @@ export function script(p: Project) {
               (o.condition.unmet === 'hide' ? '隐藏' : '置灰') +
               '）'
             : '') +
+          (n.kind === 'event'
+            ? i === n.ports.length - 1
+              ? '（兜底）'
+              : '（权重 ' + (o.weight ?? 1) + '，冷却 ' + (o.cooldown ?? 0) + ' 次）'
+            : '') +
           (chances ? ' (' + formatPercent(chances[i]) + ')' : '') +
           ' → ' +
-          names.get(o.to!),
+          names.get(o.to!) +
+          (o.reply ? '\n  回应 · ' + o.reply : '') +
+          (o.failure ? '\n  失手 · ' + o.failure : ''),
       )
   }
   return lines.join('\n\n') + '\n'

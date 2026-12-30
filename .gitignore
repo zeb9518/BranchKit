@@ -7,3 +7,6 @@ playwright-report/
 
 # Local encrypted cloud configuration
 /.branchkit-local/
+
+# Rebuilt by pnpm wenxian
+/games/wenxian/release/

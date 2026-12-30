@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BatteryFull, RotateCcw, Signal, Wifi, X } from 'lucide-react'
 import type { Project } from '../domain/graph'
 import { offline } from '../export/doubridge'
+import { useCatalog, nodeArtScript, referenced } from '../assets/catalog'
+import { artScript } from '../wenxian/art'
+import { useInkPreview } from '../wenxian/studio'
 import runtime from 'virtual:branchkit-canvas'
 const devices = [
   { name: 'iOS', w: 393, h: 852 },
@@ -29,7 +32,21 @@ export function Phone({ project, close }: { project: Project; close: () => void 
   }, [])
   const d = devices[device]
   const scale = Math.min(1, (w - 44) / (d.w + 22), (h - 110) / (d.h + 22))
-  const html = useMemo(() => offline(project, runtime, true), [project])
+  const ink = useInkPreview(project, frame, close)
+  const libraries = useCatalog((s) => s.items)
+  const html = useMemo(
+    () =>
+      project.player
+        ? ink
+        : offline(
+            project,
+            artScript(project, './wenxian/') +
+              nodeArtScript(project, referenced(project, libraries)) +
+              runtime,
+            true,
+          ),
+    [project, ink, libraries],
+  )
   return (
     <div className="device-preview">
       <div className="phone-actions">

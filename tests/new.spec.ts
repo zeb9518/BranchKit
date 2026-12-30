@@ -384,6 +384,7 @@ test('人生分区示例移至操作指南，每次创建独立副本', async ({
   await button(page, '操作指南').click()
   await button(page, '从人生分区示例新建项目').click()
   await expect(page.locator('.project-btn')).toHaveText('人生选择器 (2)')
+  await button(page, '展开全部').click()
   await expect(page.locator('.stage-label')).toHaveCount(2)
   await expect(page.locator('.branch.risk')).toContainText('15%')
   await button(page, '全部项目').click()

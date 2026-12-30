@@ -1,4 +1,4 @@
-import { useReactFlow, useViewport } from '@xyflow/react'
+import { useReactFlow, useStore } from '@xyflow/react'
 import {
   Minus,
   Scan,
@@ -94,7 +94,7 @@ export function CanvasTools({
   commands: () => void
 }) {
   const rf = useReactFlow()
-  const { zoom } = useViewport()
+  const zoomPercent = useStore((s) => Math.round(s.transform[2] * 100))
   const snapping = useStudio((s) => s.snapping)
   const toggleSnap = useStudio((s) => s.toggleSnap)
   return (
@@ -129,7 +129,7 @@ export function CanvasTools({
           <Minus />
         </Icon>
         <button title="恢复 100%" className="zoom" onClick={() => void rf.zoomTo(1)}>
-          {Math.round(zoom * 100)}%
+          {zoomPercent}%
         </button>
         <Icon title="放大" onClick={() => void rf.zoomIn()}>
           <Plus />

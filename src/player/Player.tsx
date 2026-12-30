@@ -1,3 +1,4 @@
+import { useCatalog, referenced } from '../assets/catalog'
 import { choiceState } from '../domain/choices'
 import { useEffect, useEffectEvent, useState } from 'react'
 import {
@@ -23,6 +24,10 @@ export function Player({
   p: Project
   onStep: (id: string) => void
 }) {
+  const media = referenced(
+    p,
+    useCatalog((s) => s.items),
+  )
   const [steps, setSteps] = useState(() => [initial(p)])
   const [error, setError] = useState('')
   const s = steps.at(-1)!,
@@ -79,6 +84,16 @@ export function Player({
         <small>第 {steps.length} 步</small>
       </div>
       {(n.stage || n.speaker) && <p>{[n.stage, n.speaker].filter(Boolean).join(' · ')}</p>}
+      {n.media && (
+        <div className="story-media">
+          {n.media.background && media[n.media.background] && (
+            <img alt="" src={media[n.media.background]} />
+          )}
+          {n.media.portrait && media[n.media.portrait] && (
+            <img className="figure" alt={n.media.character} src={media[n.media.portrait]} />
+          )}
+        </div>
+      )}
       <p className="narration">{n.kind === 'start' ? p.name : n.text}</p>
       {choices?.timeout && (
         <div className={'choice-countdown' + (remaining <= 3 ? ' urgent' : '')}>

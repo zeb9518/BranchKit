@@ -35,6 +35,10 @@ export function addSideStory(p: Project, choiceId: string, portId: string) {
     scene.position.y += height(scene) + 50
   }
   scene.stage = choice.stage
+  if (p.player) {
+    scene.visual = choice.visual
+    scene.timing = { mode: 'manual' }
+  }
   scene.title = '支线剧情'
   scene.ports[0].to = to
   choice.ports.push({ id: uid(), label: '探索支线', to: scene.id })

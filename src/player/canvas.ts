@@ -48,6 +48,7 @@ let hits: { x: number; y: number; w: number; h: number; run: () => void }[] = []
 let error = false
 const timer = readingTimer()
 function progress(choice?: string | null) {
+  timer.clear() // A loop can return to the same timed scene.
   try {
     const route = toScene(project, state, choice)
     state = route[route.length - 1]

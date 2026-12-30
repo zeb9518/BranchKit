@@ -102,6 +102,7 @@ test('本地持久化保存变量、节点和未完成的草稿', async ({ page 
   await expect(page.locator('.message')).toContainText('问题')
   await page.locator('.project-btn').click()
   await page.locator('.project-list button').filter({ hasText: '人生选择器' }).click()
+  await page.getByRole('button', { name: '展开全部', exact: true }).click()
   await expect(page.locator('.var').first()).toHaveText('经验50')
   await page.getByRole('button', { name: '校验' }).click()
   await expect(page.locator('.message')).toHaveText('校验通过')

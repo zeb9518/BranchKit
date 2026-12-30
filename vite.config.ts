@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { bridge } from './server/bridge.ts'
 export default defineConfig({
   plugins: [react(), bridge()],
+  build: { rollupOptions: { input: ['index.html', 'wenxian.html'] } },
   server: {
     watch: { ignored: ['**/.branchkit-local/**'] },
     fs: {

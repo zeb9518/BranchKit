@@ -5,10 +5,10 @@ type CloudTarget = { provider: 'cos' | 'oss'; prefix: string }
 const steps = {
   init: '初始化云存储',
   list: '列举同步目录',
-  get: '下载项目',
-  put: '上传项目',
+  get: '下载项目或素材',
+  put: '上传项目或素材',
   local: '保存本机配置',
-  sync: '校验项目版本',
+  sync: '校验项目或素材版本',
 }
 const reasons: Record<string, string> = {
   InvalidAccessKeyId: '访问密钥 ID 无效或已停用，请核对 ID 和账号。',
@@ -87,7 +87,7 @@ export function explainFailure(err: unknown, step: CloudAction, c?: CloudTarget)
   if (!hint)
     hint =
       step === 'sync'
-        ? '请检查项目格式和版本数据。'
+        ? '请检查项目、素材库和版本数据。'
         : step === 'local'
           ? '请检查本机目录权限及磁盘空间。'
           : '未收到可识别的错误码，请重试。'

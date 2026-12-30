@@ -22,6 +22,10 @@ import { TargetPicker } from './TargetPicker'
 import { Badge } from '../shared/NodeBadge'
 import { block, uid, isMulti, labels, validate, type Project, type Block } from '../domain/graph'
 import { useStudio } from '../workspace/store'
+import { places } from '../wenxian/world'
+import { roster } from '../wenxian/atlas'
+import { NodeMedia } from '../assets/AssetLibrary'
+import { InkField } from './InkField'
 
 export function Panel({
   title,
@@ -92,7 +96,7 @@ export function Inspector({
           onChange={(e) => patch((m) => (m.title = e.target.value), 'title')}
         />
       </label>
-      {['choice', 'end', 'story'].includes(n.kind) && (
+      {['choice', 'end', 'story'].includes(n.kind) && !(p.player && n.kind !== 'end') && (
         <label>
           {n.kind === 'choice' ? '问题' : '内容'}
           <textarea
@@ -103,7 +107,91 @@ export function Inspector({
           />
         </label>
       )}
+      {p.player && ['choice', 'story'].includes(n.kind) && (
+        <>
+          <InkField
+            n={n}
+            value={n.text}
+            label="对白 · 每行一句"
+            update={(v) => patch((m) => (m.text = v), 'text')}
+            scene={(v) =>
+              patch((m) => {
+                m.visual = v
+                if (m.media) delete m.media.background
+              })
+            }
+          />
+          <small>换行翻页。用「我：」「旁白：」或角色名切换说话人。</small>
+          <label>
+            当前任务
+            <input
+              value={n.objective ?? ''}
+              maxLength={80}
+              onChange={(e) => patch((m) => (m.objective = e.target.value), 'objective')}
+            />
+          </label>
+          <label>
+            默认说话人
+            <input
+              list="wenxian-speakers"
+              value={n.speaker ?? ''}
+              maxLength={40}
+              onChange={(e) => patch((m) => (m.speaker = e.target.value), 'speaker')}
+            />
+          </label>
+          <datalist id="wenxian-speakers">
+            {['旁白', '我', ...roster.map((r) => r.name)].map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </datalist>
+          <label>
+            场景
+            <Select
+              label="场景"
+              value={n.visual ?? 'village'}
+              options={Object.entries(places).map(([value, label]) => ({ value, label }))}
+              change={(v) =>
+                patch((m) => {
+                  m.visual = v
+                  if (m.media) delete m.media.background
+                })
+              }
+            />
+          </label>
+        </>
+      )}
+      {['story', 'choice', 'end'].includes(n.kind) && (
+        <NodeMedia
+          p={p}
+          n={n}
+          change={(v) =>
+            patch((m) => {
+              m.media = v
+            })
+          }
+        />
+      )}
       {n.kind === 'choice' && <ChoiceTimeout node={n} patch={patch} />}
+      {n.kind === 'loop' && (
+        <>
+          <label>
+            最多循环次数
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              value={n.value || ''}
+              onChange={(e) => patch((m) => (m.value = Math.trunc(Number(e.target.value))), 'limit')}
+            />
+          </label>
+          <small>每次进入消耗一次。把事件末尾接回此节点，次数用尽后走第二个出口。</small>
+        </>
+      )}
+      {n.kind === 'event' && (
+        <div className="message">
+          符合条件的事件按相对权重抽取。冷却按再次进入本节点的次数计算。全部不可用时走最后的兜底出口。
+        </div>
+      )}
       {n.kind === 'story' && <StoryTiming node={n} patch={patch} />}
       {n.kind === 'condition' && (
         <div className="node-condition">
@@ -204,14 +292,14 @@ export function Inspector({
                   <button
                     title="删除选项"
                     className="icon"
-                    disabled={n.ports.length <= 2}
+                    disabled={n.ports.length <= 2 || (n.kind === 'event' && i === n.ports.length - 1)}
                     onClick={() => patch((m) => removePort(m, i))}
                   >
                     <X size={15} />
                   </button>
                 </div>
               ) : (
-                n.kind === 'condition' && <b>{o.label}</b>
+                (n.kind === 'condition' || n.kind === 'loop') && <b>{o.label}</b>
               )}
               <TargetPicker
                 nodes={p.nodes}
@@ -219,9 +307,77 @@ export function Inspector({
                 port={o}
                 change={(id) => patch((m) => (m.ports[i].to = id))}
               />
-              {n.kind === 'choice' && (
+              {n.kind === 'event' &&
+                (i === n.ports.length - 1 ? (
+                  <small>兜底出口</small>
+                ) : (
+                  <div className="row">
+                    <label>
+                      权重
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        max="1000000"
+                        value={o.weight ?? 1}
+                        onChange={(e) =>
+                          patch(
+                            (m) =>
+                              (m.ports[i].weight = Math.max(
+                                0.01,
+                                Math.min(1000000, Number(e.target.value)),
+                              )),
+                            'weight' + i,
+                          )
+                        }
+                      />
+                    </label>
+                    <label>
+                      冷却次数
+                      <input
+                        type="number"
+                        min="0"
+                        max="1000"
+                        value={o.cooldown ?? 0}
+                        onChange={(e) =>
+                          patch(
+                            (m) =>
+                              (m.ports[i].cooldown = Math.min(
+                                1000,
+                                Math.max(0, Math.trunc(Number(e.target.value))),
+                              )),
+                            'cool' + i,
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                ))}
+              {p.player && n.kind === 'choice' && (
+                <details className="brief">
+                  <summary>选择后的对白</summary>
+                  <InkField
+                    n={n}
+                    label="回应"
+                    value={o.reply ?? ''}
+                    placeholder="留空沿用事件结果"
+                    update={(v) => patch((m) => (m.ports[i].reply = v), 'reply' + i)}
+                  />
+                  {o.action !== undefined && (
+                    <InkField
+                      n={n}
+                      label="失手时"
+                      value={o.failure ?? ''}
+                      placeholder="留空沿用失败结果"
+                      update={(v) => patch((m) => (m.ports[i].failure = v), 'failure' + i)}
+                    />
+                  )}
+                </details>
+              )}
+              {(n.kind === 'choice' || (n.kind === 'event' && i !== n.ports.length - 1)) && (
                 <div className="option-actions">
                   <OptionCondition
+                    event={n.kind === 'event'}
                     condition={o.condition}
                     variables={p.variables}
                     createVariable={() => variable(o.id)}
@@ -235,7 +391,7 @@ export function Inspector({
                       )
                     }
                   />
-                  {o.to && (
+                  {n.kind === 'choice' && o.to && (
                     <button
                       className="create-side"
                       disabled={n.ports.length >= 256 || p.nodes.length >= 2000}
@@ -260,7 +416,7 @@ export function Inspector({
               disabled={n.ports.length >= 256}
               onClick={() =>
                 patch((m) =>
-                  m.ports.push({
+                  m.ports.splice(m.ports.length - (m.kind === 'event' ? 1 : 0), 0, {
                     id: uid(),
                     label: (m.kind === 'random' ? '分支 ' : '选项 ') + (m.ports.length + 1),
                   }),
@@ -268,7 +424,7 @@ export function Inspector({
               }
             >
               <Plus size={15} />
-              新增选项
+              {n.kind === 'event' ? '新增事件' : '新增选项'}
             </button>
           )}
         </div>
@@ -352,7 +508,7 @@ export function Inspector({
           )}
         </div>
       )}
-      {['story', 'choice', 'end'].includes(n.kind) && (
+      {!p.player && ['story', 'choice', 'end'].includes(n.kind) && (
         <details className="brief">
           <summary>对白与素材说明</summary>
           <label>

@@ -1,5 +1,6 @@
 import { usesVariable, defaultRule, setNodeCondition } from '../domain/conditions'
 import { defaultCondition } from '../domain/choices'
+import { StageRegions, StageLabels, SnapGuides } from './CanvasOverlays'
 import { CanvasTools } from './CanvasTools'
 import { dragType } from './drag'
 import { incomingRoutes, addSideStory } from '../domain/routes'
@@ -7,9 +8,23 @@ import { settings } from '../settings/cloudSync'
 import { ProjectFields, projectFromForm } from '../projects/ProjectFields'
 import { Icon } from '../shared/Icon'
 import { Guide as EditorGuide } from './Guide'
+import { canvasRoutes, type WireMode } from './links'
+import { sectionGraph } from './sectionGraph'
+import { SectionMap } from './SectionMap'
+import { RouteReview } from './RouteReview'
 import { NodeLibrary } from './NodeLibrary'
-import { useEffect, useState, useRef } from 'react'
-import { ReactFlow, Background, MiniMap, useReactFlow, useViewport, type Edge } from '@xyflow/react'
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
+import {
+  ReactFlow,
+  Background,
+  MiniMap,
+  Position,
+  useReactFlow,
+  getViewportForBounds,
+  type Edge,
+  type ReactFlowProps,
+  type NodeHandle,
+} from '@xyflow/react'
 import {
   ChevronDown,
   Plus,
@@ -24,6 +39,7 @@ import {
   X,
   PanelsTopLeft,
   Folders,
+  BookImage,
   Smartphone,
   Download,
   Folder,
@@ -52,7 +68,7 @@ import { useStudio } from '../workspace/store'
 import { freeName } from '../domain/projectFile'
 import { Badge, kinds, presetLabels as labels, type NodePreset } from '../shared/NodeBadge'
 import { defaultTimeout } from '../domain/branches'
-import { Mark, Card, Link, type CardNode } from './Cards'
+import { Mark, Card, Link, dialogueLines, type CardNode } from './Cards'
 import { Player } from '../player/Player'
 import { Panel, Inspector, Checks } from './Panels'
 import { StickyNote, type NoteNode } from './Note'
@@ -60,21 +76,57 @@ import { type LibraryPage } from '../projects/Projects'
 import './notes.css'
 import { CloudStatus, SettingsButton } from '../settings/Settings'
 import { regions, StageEditor } from './Stages'
+import { Select } from '../shared/Select'
+import { InkPreview } from '../wenxian/InkPreview'
 
 type CanvasNode = CardNode | NoteNode
+const minZoom = 0.2
+const fitOptions = { maxZoom: 1.12, padding: 0.095 }
+const mapColor = (n: { type?: string }) => (n.type === 'note' ? '#edc45c' : 'var(--map-node,#bcc7d9)')
+
+// React Flow mounts every card without handle bounds, even with viewport culling.
+// Use the same estimates as auto-layout until a visible card has been measured.
+function initialHandles(n: Block): NodeHandle[] {
+  const handles: NodeHandle[] = []
+  if (n.kind !== 'start')
+    handles.push({ type: 'target', position: Position.Left, x: 0, y: height(n) / 2 })
+  outputs(n).forEach((port, i, all) =>
+    handles.push({
+      type: 'source',
+      id: port.id,
+      position: Position.Right,
+      x: width(n.kind),
+      y: (height(n) * (i + 1)) / (all.length + 1),
+    }),
+  )
+  return handles
+}
 const nodeTypes = { card: Card, note: StickyNote },
   edgeTypes = { link: Link }
 type Popup = 'commands' | 'new' | 'rename' | 'var' | 'help' | 'copy'
-type Pane = 'edit' | 'check' | 'play'
+type Pane = 'edit' | 'check' | 'play' | 'review'
 export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => void; blocked: boolean }) {
   const [aligning, setAligning] = useState<string[]>()
   const [stage, setStage] = useState<string>()
   const [guides, setGuides] = useState<Guide[]>([])
   const { projects, active, past, future, edit, switchTo, travel, snapping, toggleSnap } = useStudio()
   const p = projects.find((p) => p.id === active)!
-  const items = canvasItems(p)
+  const graph = useMemo(() => sectionGraph(p.nodes), [p.nodes])
+  const grouped = graph.sections.filter((s) => s.name).length >= 2
+  const [view, setView] = useState<'map' | 'all' | { section: string }>(() => (grouped ? 'map' : 'all'))
+  const overview = grouped && view === 'map'
+  const section =
+    grouped && typeof view === 'object' ? graph.sections.find((s) => s.name === view.section) : undefined
+  const localNodes = section?.nodes ?? p.nodes
+  const localNotes = useMemo(
+    () => (p.notes ?? []).filter((n) => !section || (n.stage || '') === section.name),
+    [p.notes, section],
+  )
+  const items = useMemo(() => [...localNodes, ...localNotes], [localNodes, localNotes])
+  useEffect(() => {
+    if (typeof view === 'object' && !section) setView(grouped ? 'map' : 'all')
+  }, [section, view, grouped])
   const rf = useReactFlow<CanvasNode>()
-  const { zoom, x: dx, y: dy } = useViewport()
   const [closed, setClosed] = useState(false),
     [handTool, setHand] = useState(false)
   const [space, setSpace] = useState(false)
@@ -99,6 +151,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   const [pane, setPane] = useState<Pane>(),
     [selected, select] = useState('')
   const ids = aligning ?? (selected ? [selected] : [])
+  const [ink, setInk] = useState<{ start?: string }>()
   const [current, setCurrent] = useState('')
   const [menu, setMenu] = useState<{
     port: string
@@ -108,25 +161,97 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     linked: boolean
   }>()
   const [sizes, measure] = useState<Sizes>({})
+  // Keep long campaigns navigable without mounting hundreds of offscreen cards.
+  const large = p.nodes.length > 100 || !!p.player
+  const canReview = grouped || !!section || large || p.nodes.length >= 30
+  const [mode, setWires] = useState<WireMode>()
+  const wires = canReview ? (mode ?? 'local') : 'all'
+  const [trail, setTrail] = useState<string[]>([])
+  const { links, drawn } = useMemo(
+    () => canvasRoutes(p.nodes, wires, section?.name),
+    [p.nodes, wires, section?.name],
+  )
+  const canvas = useRef<HTMLDivElement>(null)
+  function showSection(first: Block, stage?: string) {
+    const narrow = (canvas.current?.clientWidth ?? 0) < 760
+    const next = first.kind === 'start' && p.nodes.find((n) => n.id === first.ports[0]?.to)
+    const anchor = narrow && next && (stage == null || (next.stage || '') === stage) ? next : first
+    const offset = narrow ? width(anchor.kind) / 2 : Math.min(520, canvas.current!.clientWidth / 2 - 40)
+    void rf.setCenter(anchor.position.x + offset, anchor.position.y + height(anchor) / 2, {
+      zoom: narrow ? 1 : 0.82,
+    })
+  }
+  const nodeOptions = useMemo(
+    () =>
+      canReview
+        ? p.nodes.map((n) => ({
+            label: n.title || labels[n.kind],
+            value: n.id,
+            hint: n.stage,
+            lines: [
+              ...dialogueLines(n),
+              ...n.ports.flatMap((o) => [o.reply, o.failure, o.label]),
+              n.speaker,
+              n.objective,
+            ]
+              .filter(Boolean)
+              .join('\n')
+              .split('\n'),
+          }))
+        : [],
+    [canReview, p.nodes],
+  )
   const fitted = useRef('')
   useEffect(() => {
-    if (fitted.current !== active && items.every((n) => sizes[n.id])) {
+    if (overview) {
       fitted.current = active
-      requestAnimationFrame(() => void rf.fitView({ padding: 0.095, maxZoom: 1.12 }))
+      return
     }
-  }, [active, sizes, p.nodes, p.notes, rf])
+    if (fitted.current !== active && (large || items.every((n) => sizes[n.id]))) {
+      fitted.current = active
+      requestAnimationFrame(() => {
+        if (large) showSection(p.nodes.find((n) => n.kind === 'start')!)
+        else void rf.fitView(fitOptions)
+      })
+    }
+  }, [active, overview, sizes, p.nodes, p.notes, rf])
   const [moving, move] = useState<Record<string, Point>>({})
-  const areas = regions(p.nodes, moving, sizes)
+  const areas = useMemo(
+    () => (overview ? [] : regions(localNodes, moving, sizes)),
+    [overview, localNodes, moving, sizes],
+  )
   const [error, setError] = useState(''),
     [saved, setSaved] = useState(() => useStudio.persist.hasHydrated())
-  const canvas = useRef<HTMLDivElement>(null),
-    search = useRef<HTMLInputElement>(null)
+  const search = useRef<HTMLInputElement>(null)
   const picked = p.nodes.find((n) => n.id === selected)
   const pickedNote = p.notes?.find((n) => n.id === selected)
   const variable = p.variables.find((v) => v.id === varId)
   const playing = pane === 'play'
-  const issues = pane === 'check' ? validate(p) : []
-  const fit = () => void rf.fitView({ duration: 250, padding: 0.095, maxZoom: 1.12 })
+  const checking = pane === 'check'
+  const problems = useMemo(() => new Set(checking ? validate(p).map((i) => i.id) : []), [checking, p])
+  const marked = useMemo(() => new Set(aligning), [aligning])
+  function fitNodes(selection?: string[]) {
+    const options = selection
+      ? { duration: 230, padding: 0.24, maxZoom: 1.35 }
+      : { duration: 250, ...fitOptions }
+    if (!large) {
+      void rf.fitView({ ...options, nodes: selection?.map((id) => ({ id })) })
+      return
+    }
+    // Offscreen nodes may never mount. Fit their estimated bounds without waiting for measurements.
+    const el = canvas.current!
+    const bounds = rf.getNodesBounds(selection ?? rf.getNodes())
+    const viewport = getViewportForBounds(
+      bounds,
+      el.clientWidth,
+      el.clientHeight,
+      minZoom,
+      options.maxZoom,
+      options.padding,
+    )
+    void rf.setViewport(viewport, { duration: options.duration })
+  }
+  const fit = () => fitNodes()
   const beforeInspector = useRef<ReturnType<typeof rf.getViewport> | null>(null)
   function close() {
     if (pane === 'edit' && beforeInspector.current) void rf.setViewport(beforeInspector.current)
@@ -159,27 +284,67 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     const n = p.nodes.find((n) => n.id === id)
     if (!n) return
     const rect = canvas.current!.getBoundingClientRect()
-    const z = Math.min(1.05, Math.max(0.78, zoom))
+    const z = Math.min(1.05, Math.max(0.78, rf.getZoom()))
     const center = n.position.x + width(n.kind) / 2
     const offset = rect.width > 600 ? 165 : 0
-    void rf.setCenter(center + offset / z, n.position.y + 80, {
-      zoom: z,
-      duration: 230,
+    void rf.setCenter(
+      center + offset / z,
+      n.position.y + Math.min(height(n) / 2, rect.height / (2 * z) - 90 / z),
+      {
+        zoom: z,
+        duration: 230,
+      },
+    )
+  }
+  function navigate(name?: string) {
+    beforeInspector.current = null
+    close()
+    setHand(false)
+    setView(name == null ? 'all' : { section: name })
+    const group = graph.sections.find((s) => s.name === name)
+    const first =
+      group?.nodes.find((n) => n.kind === 'start') ??
+      group?.nodes[0] ??
+      p.nodes.find((n) => n.kind === 'start')!
+    requestAnimationFrame(() => {
+      if (!large && !group) fit()
+      else showSection(first, name)
     })
   }
+  function reveal(id: string) {
+    if (overview || section) {
+      const target = p.nodes.find((n) => n.id === id)
+      if (target) setView({ section: target.stage || '' })
+    }
+  }
   function inspect(id: string, center = false) {
+    if (center) {
+      beforeInspector.current = null
+      reveal(id)
+      setHand(false)
+    }
     setAligning(undefined)
     setMenu(undefined)
     setPane('edit')
     select(id)
     setCurrent('')
-    if (center) focus(id)
+    if (center) requestAnimationFrame(() => focus(id))
+  }
+  function review(id: string, history: string[] = []) {
+    beforeInspector.current = null
+    setAligning(undefined)
+    setMenu(undefined)
+    reveal(id)
+    setPane('review')
+    setTrail(history)
+    select(id)
+    focus(id)
   }
   function openCard(id: string) {
     const bounds = rf.getNode(id)
     if (!bounds || !('kind' in bounds.data.block)) return
     const pt = rf.flowToScreenPosition(bounds.position)
-    const overlap = pt.x + width(bounds.data.block.kind) * zoom - (window.innerWidth - 355)
+    const overlap = pt.x + width(bounds.data.block.kind) * rf.getZoom() - (window.innerWidth - 355)
     if (overlap > 0 && canvas.current!.clientWidth > 600) {
       const view = rf.getViewport()
       beforeInspector.current ??= view
@@ -188,12 +353,17 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     inspect(id)
   }
   function test() {
+    if (p.player && !validate(p).length) {
+      setInk({})
+      return
+    }
     close()
     if (validate(p).length) {
       setPane('check')
       return
     }
     const start = p.nodes.find((n) => n.kind === 'start')!
+    setView('all')
     setPane('play')
     setCurrent(start.id)
     focus(start.id)
@@ -204,10 +374,9 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     close()
   }
   function remove(targets: string[]) {
+    const targetIds = new Set(targets)
     const deletions = new Set(
-      items
-        .filter((n) => !('kind' in n && n.kind === 'start') && targets.includes(n.id))
-        .map((n) => n.id),
+      items.filter((n) => !('kind' in n && n.kind === 'start') && targetIds.has(n.id)).map((n) => n.id),
     )
     if (!deletions.size) return
     edit((q) => {
@@ -267,6 +436,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
       position,
       width: w,
       height: h,
+      stage: section?.name || undefined,
       text: source?.text ?? '',
       color: source?.color ?? 0,
     }
@@ -274,6 +444,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
       ;(q.notes ??= []).push(note)
     })
     select(note.id)
+    const zoom = rf.getZoom()
     const screen = rf.flowToScreenPosition(position)
     if (
       screen.x < rect.left ||
@@ -295,6 +466,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   }
   function add(preset: NodePreset, point?: Point, portId?: string, pull = false) {
     if (playing) return
+    const zoom = rf.getZoom()
     const r = canvas.current!.getBoundingClientRect()
     const pos =
       point ??
@@ -309,17 +481,22 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
       pos.y - 45,
       kind === 'effect' ? p.variables[0]?.id : undefined,
     )
+    if (section?.name) n.stage = section.name
     if (kind === 'condition' && p.variables.length) setNodeCondition(n, defaultRule(p.variables[0]))
+    if (p.player && kind === 'story') n.timing = { mode: 'manual' }
     if (preset === 'timedChoice') {
       n.title = labels.timedChoice
       n.timeout = defaultTimeout(n)
     }
     if (kind === 'random') n.ports.forEach((o, i) => (o.label = '分支 ' + (i + 1)))
     edit((q) => {
-      if (portId)
-        n.stage = q.nodes.find(
+      if (portId) {
+        const from = q.nodes.find(
           (m) => m.ports.some((o) => o.id === portId) || portId === 'new:' + m.id,
-        )?.stage
+        )
+        n.stage = from?.stage
+        if (p.player && (kind === 'story' || kind === 'choice')) n.visual = from?.visual
+      }
       const port = portId ? destination(q, portId) : undefined
       if (pull) {
         n.position = { x: pos.x, y: pos.y - height(n) / 2 }
@@ -338,7 +515,8 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         }
       }
       if (port) {
-        if (port.to && n.ports.length) n.ports[0].to = port.to
+        if (port.to && n.ports.length)
+          n.ports[n.kind === 'loop' || n.kind === 'event' ? n.ports.length - 1 : 0].to = port.to
         port.to = n.id
       }
       if (!point && !port)
@@ -350,7 +528,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         )
           n.position.y += 210
       q.nodes.push(n)
-      if (port && !pull) layout(q)
+      if (port && !pull && !section) layout(q)
     })
     setMenu(undefined)
     if (pull) {
@@ -423,7 +601,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         else q.variables.push(v)
         const n = q.nodes.find((a) => a.id === selected)
         const port = n?.ports.find((o) => o.id === conditionPort.current)
-        if (port && n?.kind === 'choice') port.condition = defaultCondition(v)
+        if (port && (n?.kind === 'choice' || n?.kind === 'event')) port.condition = defaultCondition(v)
         if (n?.kind === 'condition' && !n.variable && !n.condition) setNodeCondition(n, defaultRule(v))
         if (n?.kind === 'effect' && !n.variable) n.variable = v.id
       })
@@ -454,18 +632,17 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     }
   }, [])
   function arrange() {
-    edit(layout)
+    edit((q) => {
+      if (!section) return layout(q)
+      const nodes = q.nodes.filter((n) => (n.stage || '') === section.name)
+      const x = Math.min(...nodes.map((n) => n.position.x))
+      layout({ ...q, nodes })
+      for (const n of nodes) n.position.x += x
+    })
     requestAnimationFrame(fit)
   }
   function fitSelected() {
-    if (ids.length)
-      void rf.fitView({
-        nodes: ids.map((id) => ({ id })),
-        padding: 0.24,
-        maxZoom: 1.35,
-        duration: 230,
-      })
-    else fit()
+    fitNodes(ids.length ? ids : undefined)
   }
   function selectAll() {
     chooseMode(false)
@@ -476,20 +653,21 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     if (!aligning) setAligning(ids)
   }
   function dragState(n: CanvasNode, alt: boolean) {
-    const group = aligning?.includes(n.id) ? aligning : [n.id]
+    const group = marked.has(n.id) ? marked : undefined
     const { position, guides } =
       snapping && !alt
         ? snapNode(
             n.data.block,
             n.position,
-            items.filter((o) => !group.includes(o.id)),
+            group ? items.filter((o) => !group.has(o.id)) : items,
             sizes,
-            zoom,
+            rf.getZoom(),
           )
         : { position: n.position, guides: [] }
+    if (!group) return { positions: { [n.id]: position }, guides }
     const positions: Record<string, Point> = {}
     for (const m of items)
-      if (group.includes(m.id))
+      if (group.has(m.id))
         positions[m.id] = {
           x: m.position.x + position.x - n.data.block.position.x,
           y: m.position.y + position.y - n.data.block.position.y,
@@ -528,7 +706,8 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     )
     setPane(undefined)
     select('')
-    setAligning(hits.map((n) => n.id))
+    if (!aligning || hits.length !== aligning.length || hits.some((n, i) => n.id !== aligning[i]))
+      setAligning(hits.map((n) => n.id))
   }
   function boxEnd() {
     if (!boxStart.current) return
@@ -615,7 +794,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (blocked || e.isComposing) return
+      if (blocked || ink || e.isComposing) return
       if (stage !== undefined) {
         if (e.key === 'Escape') setStage(undefined)
         return
@@ -637,6 +816,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         ['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)
       )
         return
+      if (overview) return
       if (menu) {
         if ((e.key === 'Delete' || e.key === 'Backspace') && menu.linked) connect(menu.port)
         return
@@ -702,9 +882,10 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
       )[k]
       if (arrow && ids.length && !hand) {
         e.preventDefault()
+        const targets = new Set(ids)
         edit((q) => {
           for (const n of canvasItems(q))
-            if (ids.includes(n.id)) {
+            if (targets.has(n.id)) {
               n.position.x += arrow[0] * (e.shiftKey ? 10 : 1)
               n.position.y += arrow[1] * (e.shiftKey ? 10 : 1)
             }
@@ -740,70 +921,183 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
       removeEventListener('blur', reset)
     }
   })
-  const incoming = incomingRoutes(p.nodes)
-  const nodes: CardNode[] = p.nodes.map((n) => ({
-    id: n.id,
-    type: 'card',
-    measured: sizes[n.id],
-    position: moving[n.id] ?? n.position,
-    selected: n.id === selected,
-    data: {
-      block: n,
-      incoming: incoming.get(n.id),
-      marked: !!aligning?.includes(n.id),
-      quick:
-        playing || hand
-          ? undefined
-          : (port, screen) => {
-              const point = rf.screenToFlowPosition(screen)
-              insert(port, screen.x, screen.y, { x: point.x + 75, y: point.y })
-            },
-      variables: p.variables,
-      problem: issues.some((i) => i.id === n.id),
-      running: n.id === current,
-      more: () => {
-        if (!playing) openCard(n.id)
-      },
-    },
-  }))
-  const notes: NoteNode[] = (p.notes ?? []).map((note) => ({
-    id: note.id,
-    type: 'note',
-    position: moving[note.id] ?? note.position,
-    measured: sizes[note.id],
-    initialWidth: note.width,
-    initialHeight: note.height,
-    selected: note.id === selected,
-    connectable: false,
-    dragHandle: '.note-header',
-    data: {
-      block: note,
-      marked: !!aligning?.includes(note.id),
-      autoFocus: note.id === selected,
-      readOnly: playing || hand,
-      focus: () => selectNote(note.id),
-      copy: () => addNote(undefined, note),
-      remove: () => remove([note.id]),
-    },
-  }))
-  const edges: Edge[] = p.nodes.flatMap((n) =>
-    outputs(n)
-      .filter((o) => o.to)
-      .map((o) => ({
-        id: o.id,
-        type: 'link',
-        source: n.id,
-        sourceHandle: o.id,
-        style: o.id.startsWith('risk:') ? { stroke: '#d96a7c', strokeDasharray: '6 5' } : undefined,
-        target: o.to!,
-        data: {
-          hint: nodes.length === 2,
-          click: () => {
-            const el = document.querySelector('[data-edge="' + o.id + '"]')!.getBoundingClientRect()
-            insert(o.id, el.left + 10, el.bottom)
-          },
+  // React Flow publishes each changed handler to every subscriber. Keep the callbacks
+  // stable while still reading the latest selection, snap settings and measurements.
+  const handlers = {
+    close,
+    openCard,
+    selectNote,
+    addNote,
+    remove,
+    review,
+    inspect,
+    insert,
+    connect,
+    dragState,
+  }
+  const actions = useRef(handlers)
+  useLayoutEffect(() => {
+    actions.current = handlers
+  })
+  const startId = useMemo(() => p.nodes.find((n) => n.kind === 'start')?.id, [p.nodes])
+  const flowEvents = useMemo(
+    () =>
+      ({
+        onNodeClick(e, n) {
+          if (playing || hand) return
+          if (e.shiftKey || aligning) {
+            const ids = aligning ?? (selected ? [selected] : [])
+            actions.current.close()
+            setAligning(ids.includes(n.id) ? ids.filter((id) => id !== n.id) : [...ids, n.id])
+          } else if (n.type === 'note') actions.current.selectNote(n.id)
+          else actions.current.openCard(n.id)
         },
-      })),
+        onEdgeClick(e, edge) {
+          if (playing || hand) return
+          if (edge.id.startsWith('risk:')) actions.current.inspect(edge.source)
+          else actions.current.insert(edge.id, e.clientX, e.clientY)
+        },
+        onNodesChange(changes) {
+          const dims: Sizes = {}
+          for (const c of changes) if (c.type === 'dimensions' && c.dimensions) dims[c.id] = c.dimensions
+          if (Object.keys(dims).length) measure((s) => ({ ...s, ...dims }))
+        },
+        onMoveStart(event) {
+          if (event) beforeInspector.current = null
+        },
+        onNodeDrag(e, n) {
+          beforeInspector.current = null
+          const result = actions.current.dragState(n, e.altKey)
+          move(result.positions)
+          setGuides(result.guides)
+        },
+        onNodeDragStop(e, n) {
+          move({})
+          setGuides([])
+          const original = n.data.block.position
+          if (n.position.x === original.x && n.position.y === original.y) return
+          const { positions } = actions.current.dragState(n, e.altKey)
+          edit((q) => {
+            for (const m of canvasItems(q)) if (positions[m.id]) m.position = positions[m.id]
+          })
+        },
+        onConnectEnd(event, state) {
+          const from = state.fromHandle
+          if (state.isValid || from?.type !== 'source' || !from.id || playing || hand) return
+          const { clientX: x, clientY: y } = 'changedTouches' in event ? event.changedTouches[0] : event
+          const el = document.elementFromPoint(x, y)
+          if (!el?.closest('.react-flow__pane') || el.closest('.react-flow__node,.react-flow__panel'))
+            return
+          actions.current.insert(from.id, x, y, rf.screenToFlowPosition({ x, y }))
+        },
+        onConnect(c) {
+          if (c.sourceHandle && c.source !== c.target) actions.current.connect(c.sourceHandle, c.target)
+        },
+        isValidConnection: (c) => c.source !== c.target && c.target !== startId,
+      }) satisfies ReactFlowProps<CanvasNode>,
+    [playing, hand, aligning, selected, edit, rf, startId],
+  )
+  const incoming = useMemo(() => incomingRoutes(p.nodes), [p.nodes])
+  const baseNodes = useMemo<CanvasNode[]>(() => {
+    if (overview) return []
+    const cards: CardNode[] = localNodes.map((n) => ({
+      id: n.id,
+      type: 'card',
+      initialWidth: large ? width(n.kind) : undefined,
+      initialHeight: large ? height(n) : undefined,
+      handles: large ? initialHandles(n) : undefined,
+      position: n.position,
+      selected: n.id === selected,
+      data: {
+        block: n,
+        incoming: incoming.get(n.id),
+        review: canReview && !playing ? () => actions.current.review(n.id) : undefined,
+        folded: links.get(n.id)?.folded,
+        marked: marked.has(n.id),
+        quick:
+          playing || hand
+            ? undefined
+            : (port, screen) => {
+                const point = rf.screenToFlowPosition(screen)
+                actions.current.insert(port, screen.x, screen.y, { x: point.x + 75, y: point.y })
+              },
+        variables: p.variables,
+        problem: problems.has(n.id),
+        running: n.id === current,
+        more: () => {
+          if (!playing) actions.current.openCard(n.id)
+        },
+      },
+    }))
+    const notes: NoteNode[] = localNotes.map((note) => ({
+      id: note.id,
+      type: 'note',
+      position: note.position,
+      initialWidth: note.width,
+      initialHeight: note.height,
+      selected: note.id === selected,
+      connectable: false,
+      dragHandle: '.note-header',
+      data: {
+        block: note,
+        marked: marked.has(note.id),
+        autoFocus: note.id === selected,
+        readOnly: playing || hand,
+        focus: () => actions.current.selectNote(note.id),
+        copy: () => actions.current.addNote(undefined, note),
+        remove: () => actions.current.remove([note.id]),
+      },
+    }))
+    return [...cards, ...notes]
+  }, [
+    overview,
+    localNodes,
+    localNotes,
+    large,
+    selected,
+    incoming,
+    canReview,
+    playing,
+    links,
+    marked,
+    hand,
+    rf,
+    p.variables,
+    problems,
+    current,
+  ])
+  const measuredNodes = useMemo(
+    () =>
+      baseNodes.map((n) => {
+        const measured = sizes[n.id]
+        return measured ? { ...n, measured, handles: undefined } : n
+      }),
+    [baseNodes, sizes],
+  )
+  const nodes = useMemo(() => {
+    if (!Object.keys(moving).length) return measuredNodes
+    return measuredNodes.map((n) => (moving[n.id] ? { ...n, position: moving[n.id] } : n))
+  }, [measuredNodes, moving])
+  const edges = useMemo<Edge[]>(
+    () =>
+      overview
+        ? []
+        : drawn.map(({ from: n, port: o }) => ({
+            id: o.id,
+            type: 'link',
+            source: n.id,
+            sourceHandle: o.id,
+            style: o.id.startsWith('risk:') ? { stroke: '#d96a7c', strokeDasharray: '6 5' } : undefined,
+            target: o.to!,
+            data: {
+              hint: localNodes.length === 2,
+              click: () => {
+                const el = document.querySelector('[data-edge="' + o.id + '"]')!.getBoundingClientRect()
+                actions.current.insert(o.id, el.left + 10, el.bottom)
+              },
+            },
+          })),
+    [overview, drawn, localNodes.length],
   )
   return (
     <div className="app">
@@ -835,6 +1129,15 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
           新建项目
         </button>
         <div className="grow" />
+        <button
+          className="asset-button"
+          title="素材库"
+          aria-label="素材库"
+          onClick={() => manage('assets')}
+        >
+          <BookImage size={16} />
+          <span>素材库</span>
+        </button>
         <CloudStatus saved={saved} />
         <div className="sep" />
         <Icon title="撤销" onClick={() => history(true)} disabled={!past.length || playing}>
@@ -852,6 +1155,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         </Icon>
         <button
           className="secondary verify"
+          title="校验"
           onClick={() => {
             close()
             setPane('check')
@@ -872,11 +1176,11 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
           }
         >
           {playing ? <X size={16} /> : <Play size={15} fill="currentColor" />}
-          {playing ? '结束测试' : '运行测试'}
+          {playing ? '结束测试' : p.player ? '水墨试玩' : '运行测试'}
         </button>
       </header>
       <div className="work">
-        {!closed && (
+        {!overview && !closed && (
           <NodeLibrary
             p={p}
             playing={playing}
@@ -900,6 +1204,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
           }}
           onDrop={(e) => {
             e.preventDefault()
+            if (overview) return
             if (e.dataTransfer.getData(dragType) === 'note') {
               addNote(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
               return
@@ -915,35 +1220,22 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
             )
           }}
         >
-          {areas.map((a) => (
-            <div
-              key={a.name}
-              className="stage-region"
-              style={{
-                left: dx + (a.x - 24) * zoom,
-                top: dy + (a.y - 60) * zoom,
-                width: (a.r - a.x + 48) * zoom,
-                height: (a.b - a.y + 84) * zoom,
-                borderColor: a.color + '75',
-                background: a.color + '0b',
-              }}
-            />
-          ))}
+          {!overview && areas.length > 0 && <StageRegions areas={areas} />}
           <ReactFlow<CanvasNode>
             key={p.id}
-            nodes={[...nodes, ...notes]}
+            nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            minZoom={0.2}
+            minZoom={minZoom}
             maxZoom={2}
-            fitView
-            fitViewOptions={{ maxZoom: 1.12, padding: 0.095 }}
+            fitView={!large && !overview}
+            onlyRenderVisibleElements={large}
+            fitViewOptions={fitOptions}
             panActivationKeyCode={null}
             selectionKeyCode={null}
             nodeDragThreshold={0}
             disableKeyboardA11y
-
             nodesDraggable={!playing && !hand}
             nodesConnectable={!playing && !hand}
             elementsSelectable={false}
@@ -951,158 +1243,164 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
             panOnScroll={false}
             zoomOnDoubleClick={false}
             deleteKeyCode={null}
-            onNodeClick={(e, n) => {
-              if (playing || hand) return
-              if (e.shiftKey || aligning) {
-                const ids = aligning ?? (selected ? [selected] : [])
-                close()
-                setAligning(ids.includes(n.id) ? ids.filter((id) => id !== n.id) : [...ids, n.id])
-              } else if (n.type === 'note') selectNote(n.id)
-              else openCard(n.id)
-            }}
-            onNodesChange={(changes) => {
-              const dims: typeof sizes = {}
-              for (const c of changes)
-                if (c.type === 'dimensions' && c.dimensions) dims[c.id] = c.dimensions
-              if (Object.keys(dims).length) measure((s) => ({ ...s, ...dims }))
-            }}
-            onMoveStart={(event) => {
-              if (event) beforeInspector.current = null
-            }}
-            onNodeDrag={(e, n) => {
-              beforeInspector.current = null
-              const result = dragState(n, e.altKey)
-              move(result.positions)
-              setGuides(result.guides)
-            }}
-            onNodeDragStop={(e, n) => {
-              move({})
-              setGuides([])
-              const original = n.data.block.position
-              if (n.position.x === original.x && n.position.y === original.y) return
-              const { positions } = dragState(n, e.altKey)
-              edit((q) => {
-                for (const m of canvasItems(q)) if (positions[m.id]) m.position = positions[m.id]
-              })
-            }}
             connectOnClick={false}
             connectionRadius={24}
-            onConnectEnd={(event, state) => {
-              const from = state.fromHandle
-              if (state.isValid || from?.type !== 'source' || !from.id || playing || hand) return
-              const { clientX: x, clientY: y } =
-                'changedTouches' in event ? event.changedTouches[0] : event
-              const el = document.elementFromPoint(x, y)
-              if (
-                !el?.closest('.react-flow__pane') ||
-                el.closest('.react-flow__node,.react-flow__panel')
-              )
-                return
-              insert(from.id, x, y, rf.screenToFlowPosition({ x, y }))
-            }}
-            onConnect={(c) => {
-              if (c.sourceHandle && c.source !== c.target) connect(c.sourceHandle, c.target)
-            }}
-            isValidConnection={(c) =>
-              c.source !== c.target && c.target !== p.nodes.find((n) => n.kind === 'start')?.id
-            }
-            onEdgeClick={(e, edge) => {
-              if (playing || hand) return
-              if (edge.id.startsWith('risk:')) inspect(edge.source)
-              else insert(edge.id, e.clientX, e.clientY)
-            }}
+            {...flowEvents}
           >
             {grid && <Background color="var(--grid-dot,#d4dae5)" gap={20} size={1.05} />}
-            {!pane && minimap && (
+            {!overview && !pane && minimap && (
               <MiniMap
                 position="bottom-right"
                 zoomable
                 pannable
                 maskColor="var(--map-mask,rgba(228,233,242,.55))"
-                nodeColor={(n) => (n.type === 'note' ? '#edc45c' : 'var(--map-node,#bcc7d9)')}
+                nodeColor={mapColor}
                 nodeBorderRadius={3}
               />
             )}
           </ReactFlow>
-          {areas.map((a) => (
-            <div
-              key={a.name}
-              className="stage-label"
-              style={{
-                left: dx + (a.x - 12) * zoom,
-                top: dy + (a.y - 49) * zoom,
-                transform: 'scale(' + zoom + ')',
-                color: a.color,
+          {overview && (
+            <SectionMap
+              graph={graph}
+              ink={!!p.player}
+              enter={navigate}
+              inspect={(id) => inspect(id, true)}
+            />
+          )}
+          {!overview && areas.length > 0 && (
+            <StageLabels
+              areas={areas}
+              playing={playing}
+              edit={setStage}
+              select={(ids) => {
+                chooseMode(false)
+                setAligning(ids)
               }}
-            >
-              <button disabled={playing} title="编辑分区" onClick={() => setStage(a.name)}>
-                <PanelsTopLeft size={15} />
-                {a.name}
-              </button>
-              <button
-                disabled={playing}
-                title="选中整个分区"
-                onClick={() => {
-                  chooseMode(false)
-                  setAligning(a.ids)
-                }}
-              >
-                {a.ids.length} 节点
-              </button>
-            </div>
-          ))}
+            />
+          )}
           {stage !== undefined && (
             <StageEditor stage={stage} nodes={p.nodes} ids={ids} close={() => setStage(undefined)} />
           )}
           {box && <div className="selection-box" style={box} />}
-          {guides.length > 0 && (
-            <svg className="snap-guides" aria-hidden="true">
-              {guides.map((g) =>
-                g.axis === 'x' ? (
-                  <line
-                    key="x"
-                    x1={dx + g.at * zoom}
-                    x2={dx + g.at * zoom}
-                    y1={dy + g.from * zoom}
-                    y2={dy + g.to * zoom}
-                  />
-                ) : (
-                  <line
-                    key="y"
-                    y1={dy + g.at * zoom}
-                    y2={dy + g.at * zoom}
-                    x1={dx + g.from * zoom}
-                    x2={dx + g.to * zoom}
-                  />
-                ),
-              )}
-            </svg>
-          )}
+          {guides.length > 0 && <SnapGuides guides={guides} />}
           <div className="canvas-title">
-            {closed && (
+            {!overview && closed && (
               <Icon title="展开侧栏" onClick={() => setClosed(false)}>
                 <PanelLeftOpen />
               </Icon>
             )}
-            <Workflow size={17} />
-            主流程<span>{nodes.length} 个节点</span>
+            {grouped && !playing ? (
+              <button
+                className="secondary map-nav"
+                aria-label={overview ? '展开全部' : '分区总览'}
+                title={overview ? '展开全部' : '分区总览'}
+                onClick={() => {
+                  if (overview) navigate()
+                  else {
+                    beforeInspector.current = null
+                    close()
+                    setView('map')
+                  }
+                }}
+              >
+                <PanelsTopLeft size={15} />
+                {overview ? '展开全部' : '分区总览'}
+              </button>
+            ) : (
+              <Workflow size={17} />
+            )}
+            <strong className="scope-title">
+              {overview ? '分区总览' : section ? section.name || '未分区' : '主流程'}
+            </strong>
+            <span>
+              {overview && graph.sections.length + ' 个分区 · '}
+              {localNodes.length} 个节点
+            </span>
+            {canReview && !playing && (
+              <div className="jump-node">
+                <Select
+                  label="节点与对白"
+                  placeholder="节点与对白"
+                  search="搜节点、分区、人物或对白"
+                  options={nodeOptions}
+                  change={(id) => inspect(id, true)}
+                />
+              </div>
+            )}
+            {grouped && !playing && (
+              <div className="jump-section">
+                <Select
+                  label="跳转分区"
+                  placeholder="跳转分区"
+                  search="搜索分区"
+                  options={graph.sections.map((a) => ({
+                    value: a.name,
+                    label: a.name || '未分区',
+                    hint: a.nodes.length + ' 个节点',
+                  }))}
+                  change={navigate}
+                />
+              </div>
+            )}
+            {!overview && canReview && (
+              <div className="wire-mode">
+                <Select
+                  label="连线显示"
+                  value={wires}
+                  options={[
+                    { value: 'local', label: '精简连线', title: '只画同分区内邻近的前向连线' },
+                    { value: 'all', label: '全部连线', title: '展开每条连线，可在线上插入节点' },
+                    {
+                      value: 'none',
+                      label: '隐藏连线',
+                      title: '仅看节点，点击节点上的路径图标查看来路和去向',
+                    },
+                  ]}
+                  change={(value) => setWires(value as WireMode)}
+                />
+              </div>
+            )}
           </div>
-          <CanvasTools
-            aligning={aligning}
-            sizes={sizes}
-            close={close}
-            playing={playing}
-            hand={hand}
-            chooseMode={chooseMode}
-            addNote={addNote}
-            createStage={() => setStage('')}
-            fit={fit}
-            toggleAlign={toggleAlign}
-            arrange={arrange}
-            commands={() => modal('commands')}
-          />
+          {!overview && (
+            <CanvasTools
+              aligning={aligning}
+              sizes={sizes}
+              close={close}
+              playing={playing}
+              hand={hand}
+              chooseMode={chooseMode}
+              addNote={addNote}
+              createStage={() => setStage('')}
+              fit={fit}
+              toggleAlign={toggleAlign}
+              arrange={arrange}
+              commands={() => modal('commands')}
+            />
+          )}
+          {pane === 'review' && picked && (
+            <Panel key={picked.id} title="路径评审" close={close}>
+              <RouteReview
+                project={p}
+                node={picked}
+                links={links.get(picked.id)!}
+                follow={(id) => review(id, [...trail, picked.id])}
+                back={trail.length ? () => review(trail.at(-1)!, trail.slice(0, -1)) : undefined}
+                edit={() => inspect(picked.id)}
+              />
+            </Panel>
+          )}
           {pane === 'edit' && picked && (
             <Panel title="节点配置" close={close}>
+              {p.player && ['choice', 'story', 'end'].includes(picked.kind) && (
+                <button
+                  className="secondary"
+                  title="以初始属性进入此节点"
+                  onClick={() => setInk({ start: picked.id })}
+                >
+                  <Play size={14} />
+                  从此处试玩
+                </button>
+              )}
               <Inspector
                 key={picked.id}
                 p={p}
@@ -1146,6 +1444,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
           )}
         </main>
       </div>
+      {ink && <InkPreview project={p} start={ink.start} close={() => setInk(undefined)} />}
       {projectMenu && (
         <>
           <div className="mask" onClick={() => setProjectMenu(false)} />

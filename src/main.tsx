@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { ReactFlowProvider } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import './styles/style.css'
+import { AssetLibrary } from './assets/AssetLibrary'
+import { loadCatalog } from './assets/catalog'
 import { Editor } from './editor/Editor'
 import { useStudio } from './workspace/store'
 import { useBridge } from './workspace/sync'
@@ -26,10 +28,23 @@ function Workspace() {
         </ReactFlowProvider>
       )}
       {opened && <SettingsDialog online={online} />}
-      {entry === 'preview'
-        ? project && <Preview project={project} close={() => setView(undefined)} />
-        : entry && <Projects entry={entry} online={online} close={() => setView(undefined)} />}
+      {entry === 'assets' ? (
+        <AssetLibrary close={() => setView(undefined)} />
+      ) : entry === 'preview' ? (
+        project && <Preview project={project} close={() => setView(undefined)} />
+      ) : (
+        entry && <Projects entry={entry} online={online} close={() => setView(undefined)} />
+      )}
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<Workspace />)
+async function openWorkspace() {
+  void loadCatalog()
+  if (new URLSearchParams(location.search).get('story') === 'wenxian') {
+    const { openCampaign } = await import('./wenxian/open')
+    openCampaign()
+    history.replaceState(null, '', location.pathname)
+  }
+  createRoot(document.getElementById('root')!).render(<Workspace />)
+}
+void openWorkspace()

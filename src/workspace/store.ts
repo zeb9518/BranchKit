@@ -13,6 +13,7 @@ type State = {
   restore: (id: string) => void
   purge: (id: string) => void
   rename: (id: string, name: string, genre: string) => void
+  linkLibrary: (project: string, library: string, bind: boolean) => void
   receive: (projects: Project[]) => void
   active: string
   snapping: boolean
@@ -92,6 +93,22 @@ export const useStudio = create<State>()(
             pendingEdits: pending(s, id),
             past: s.past.map(rename),
             future: s.future.map(rename),
+          }
+        }),
+      linkLibrary: (id, library, bind) =>
+        set((s) => {
+          const link = (p: Project) => ({
+            ...p,
+            libraries: bind
+              ? [...new Set([...(p.libraries ?? []), library])]
+              : (p.libraries ?? []).filter((k) => k !== library),
+          })
+          const p = s.projects.find((q) => q.id === id)
+          if (!p) return s
+          return {
+            projects: replace(s, link(p)),
+            pendingEdits: pending(s, id),
+            ...(s.active === id ? { past: s.past.map(link), future: s.future.map(link) } : {}),
           }
         }),
       receive: (incoming) =>

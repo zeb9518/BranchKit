@@ -15,6 +15,8 @@ export const labels = {
   condition: '条件判断',
   effect: '变量赋值',
   random: '随机分支',
+  loop: '有限循环',
+  event: '动态事件',
 }
 export type Kind = keyof typeof labels
 export type Point = { x: number; y: number }
@@ -23,9 +25,15 @@ export type Port = {
   label: string
   to?: string
   probability?: number
+  weight?: number
+  cooldown?: number
+  action?: number
+  reply?: string
+  failure?: string
   condition?: ChoiceCondition
 }
 export type Block = {
+  media?: { background?: string; portrait?: string; character?: string }
   id: string
   kind: Kind
   position: Point
@@ -36,6 +44,9 @@ export type Block = {
   timeout?: { seconds: number; portId: string }
   timing?: { mode: 'manual' | 'skip' | 'auto' } | { mode: 'timed'; seconds: number }
   speaker?: string
+  objective?: string
+  encounter?: string
+  ending?: string
   visual?: string
   risk?: { chance: number; to: string }
   ports: Port[]
@@ -45,6 +56,7 @@ export type Block = {
 }
 export type Variable = { id: string; name: string; value: number }
 export type Note = {
+  stage?: string
   id: string
   position: Point
   text: string
@@ -53,6 +65,8 @@ export type Note = {
   height: number
 }
 export type Project = {
+  libraries?: string[]
+  player?: 'wenxian'
   notes?: Note[]
   id: string
   name: string
@@ -74,23 +88,27 @@ const baseHeight = (n: Block) =>
     ? 60
     : n.kind === 'choice'
       ? 126 + n.ports.length * 39
-      : n.kind === 'condition'
+      : n.kind === 'condition' || n.kind === 'loop'
         ? 173
-        : n.kind === 'random'
+        : n.kind === 'random' || n.kind === 'event'
           ? 95 + n.ports.length * 39
           : n.kind === 'effect'
             ? 107
             : 123
-export const isMulti = (k: Kind) => k === 'choice' || k === 'random'
+export const isMulti = (k: Kind) => k === 'choice' || k === 'random' || k === 'event'
 export function block(kind: Kind, x: number, y: number, variable = ''): Block {
   const names =
     kind === 'end'
       ? []
-      : isMulti(kind)
-        ? ['选项 1', '选项 2']
-        : kind === 'condition'
-          ? ['满足', '不满足']
-          : ['下一步']
+      : kind === 'event'
+        ? ['事件 1', '兜底']
+        : kind === 'loop'
+          ? ['循环体', '次数用尽']
+          : isMulti(kind)
+            ? ['选项 1', '选项 2']
+            : kind === 'condition'
+              ? ['满足', '不满足']
+              : ['下一步']
   return {
     id: uid(),
     kind,
@@ -100,7 +118,7 @@ export function block(kind: Kind, x: number, y: number, variable = ''): Block {
     ports: names.map((label) => ({ id: uid(), label })),
     variable,
     op: kind === 'effect' ? '+=' : '≥',
-    value: kind === 'effect' ? 1 : 0,
+    value: kind === 'loop' ? 3 : kind === 'effect' ? 1 : 0,
   }
 }
 export function blank(name: string, genre: string): Project {
@@ -212,6 +230,25 @@ export function validate(p: Project): Issue[] {
       const { error } = distribution(n.ports)
       if (error) fail(error)
     }
+    if (
+      n.kind === 'loop' &&
+      (n.ports.length !== 2 || !Number.isInteger(n.value) || n.value < 1 || n.value > 1000)
+    )
+      fail('循环需要两个出口，次数为 1 至 1000 的整数')
+    if (n.kind === 'event') {
+      const fallback = n.ports.at(-1)
+      if (fallback?.condition || fallback?.cooldown) fail('兜底出口不能设置条件或冷却')
+      if (
+        n.ports.some(
+          (o) =>
+            !(Number.isFinite(o.weight ?? 1) && (o.weight ?? 1) > 0 && (o.weight ?? 1) <= 1000000) ||
+            !Number.isInteger(o.cooldown ?? 0) ||
+            (o.cooldown ?? 0) < 0 ||
+            (o.cooldown ?? 0) > 1000,
+        )
+      )
+        fail('事件权重须大于 0 且不超过 1000000，冷却须为 0 至 1000 的整数')
+    }
     if (n.timeout && !timeoutPort(n)) fail('请选择有效的超时默认选项')
     if (!n.title.trim()) fail('请填写标题')
     if (['story', 'choice', 'end'].includes(n.kind) && !n.text.trim()) fail('请填写内容')
@@ -226,7 +263,7 @@ export function validate(p: Project): Issue[] {
     for (const port of n.ports) {
       if (
         port.condition &&
-        (n.kind !== 'choice' ||
+        ((n.kind !== 'choice' && n.kind !== 'event') ||
           conditionRules(port.condition).some((rule) => !variables.has(rule.variable)))
       )
         fail('「' + port.label + '」的触发条件缺少有效的项目变量')
@@ -236,27 +273,62 @@ export function validate(p: Project): Issue[] {
       if (next?.kind === 'start') fail('不能连接到开始节点')
     }
   }
+  const reachable = new Set<string>()
+  const queue = [...starts]
+  for (const n of queue) {
+    if (reachable.has(n.id)) continue
+    reachable.add(n.id)
+    for (const o of outputs(n)) {
+      const child = nodes.get(o.to ?? '')
+      if (child) queue.push(child)
+    }
+  }
+  // Once every finite loop has spent its budget, all remaining paths must be acyclic.
   const seen = new Set<string>(),
     active = new Set<string>()
   function visit(n: Block) {
     if (active.has(n.id)) {
-      issues.push({ id: n.id, message: '出现循环，请改接到后续节点' })
+      issues.push({ id: n.id, message: '出现无上限循环，请经过有限循环节点，并将次数用尽出口接向下游' })
       return
     }
     if (seen.has(n.id)) return
     seen.add(n.id)
     active.add(n.id)
-    for (const port of outputs(n)) {
+    for (const port of outputs(n).slice(n.kind === 'loop' ? 1 : 0)) {
       const child = nodes.get(port.to ?? '')
       if (child) visit(child)
     }
     active.delete(n.id)
   }
-  if (starts[0]) visit(starts[0])
-  for (const n of p.nodes) if (!seen.has(n.id)) issues.push({ id: n.id, message: '从开始节点无法到达' })
+  for (const n of p.nodes)
+    if (!reachable.has(n.id)) issues.push({ id: n.id, message: '从开始节点无法到达' })
+    else visit(n)
   return issues
 }
-export type Step = { id: string; values: Record<string, number>; note: string }
+export type Step = {
+  id: string
+  values: Record<string, number>
+  note: string
+  counts?: Record<string, number>
+  ready?: Record<string, number>
+}
+export function stepBudget(p: Project) {
+  return Math.min(
+    50000,
+    p.nodes.length * (1 + p.nodes.reduce((sum, n) => sum + (n.kind === 'loop' ? n.value : 0), 0)),
+  )
+}
+export function drawEvent(n: Block, s: Step, draw: () => number) {
+  const visit = (s.counts?.[n.id] ?? 0) + 1
+  const eligible = n.ports
+    .slice(0, -1)
+    .filter(
+      (o) => (s.ready?.[o.id] ?? 0) <= visit && (!o.condition || meetsCondition(o.condition, s.values)),
+    )
+  if (!eligible.length) return n.ports.at(-1)!
+  let r = draw() * eligible.reduce((sum, o) => sum + (o.weight ?? 1), 0)
+  return eligible.find((o) => (r -= o.weight ?? 1) < 0) ?? eligible.at(-1)!
+}
 export function initial(p: Project): Step {
   return {
     id: p.nodes.find((n) => n.kind === 'start')!.id,
@@ -267,6 +339,7 @@ export function initial(p: Project): Step {
 export function advance(p: Project, s: Step, choice?: string | null, draw = Math.random): Step {
   const n = p.nodes.find((n) => n.id === s.id)!
   const values = { ...s.values }
+  const state = { ...s, values }
   let port = n.ports[0],
     note = ''
   if (n.kind === 'choice') {
@@ -280,6 +353,18 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
   if (n.kind === 'random') {
     port = randomPort(n.ports, draw())
     note = port.label
+  }
+  if (n.kind === 'loop' || n.kind === 'event') {
+    const count = (s.counts?.[n.id] ?? 0) + 1
+    state.counts = { ...s.counts, [n.id]: count }
+    if (n.kind === 'loop') {
+      port = n.ports[count <= n.value ? 0 : 1]
+      note = count <= n.value ? '循环 ' + count + ' / ' + n.value : '循环结束'
+    } else {
+      port = drawEvent(n, s, draw)
+      if (port.cooldown) state.ready = { ...s.ready, [port.id]: count + port.cooldown + 1 }
+      note = '抽取 · ' + port.label
+    }
   }
   if (n.kind === 'condition') {
     const condition = nodeCondition(n)
@@ -298,21 +383,40 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
   if (!port?.to) throw Error('没有可用的出口')
   if (n.risk && draw() * 100 < n.risk.chance)
     return {
+      ...state,
       id: n.risk.to,
       values,
       note: [note, '触发提前结局 ' + n.risk.chance + '%'].filter(Boolean).join(' · '),
     }
-  return { id: port.to, values, note }
+  return { ...state, id: port.to, note }
 }
 export function layout(p: Project) {
+  // Ignore only DFS back edges for layout. Preserve the real links for playback.
+  const back = new Set<string>(),
+    seen = new Set<string>(),
+    active = new Set<string>()
+  const nodes = new Map(p.nodes.map((n) => [n.id, n]))
+  function scan(n: Block) {
+    if (seen.has(n.id)) return
+    seen.add(n.id)
+    active.add(n.id)
+    for (const o of outputs(n)) {
+      const child = nodes.get(o.to ?? '')
+      if (child && active.has(child.id)) back.add(o.id)
+      else if (child) scan(child)
+    }
+    active.delete(n.id)
+  }
+  p.nodes.filter((n) => n.kind === 'start').forEach(scan)
+  const forward = (n: Block) => outputs(n).filter((o) => !back.has(o.id))
   const depths = new Map<string, number>(),
     incoming = new Map(p.nodes.map((n) => [n.id, 0]))
   for (const n of p.nodes)
-    for (const o of outputs(n)) if (o.to) incoming.set(o.to, (incoming.get(o.to) ?? 0) + 1)
+    for (const o of forward(n)) if (o.to) incoming.set(o.to, (incoming.get(o.to) ?? 0) + 1)
   const queue = p.nodes.filter((n) => !incoming.get(n.id))
   for (const n of queue) {
-    for (const o of outputs(n)) {
-      const next = p.nodes.find((a) => a.id === o.to)
+    for (const o of forward(n)) {
+      const next = nodes.get(o.to ?? '')
       if (!next) continue
       depths.set(next.id, Math.max(depths.get(next.id) ?? 0, (depths.get(n.id) ?? 0) + 1))
       incoming.set(next.id, incoming.get(next.id)! - 1)
@@ -352,7 +456,7 @@ export function destination(p: Project, handle: string) {
   if (branch.ports.length >= 256) return
   const label = (branch.kind === 'choice' ? '选项 ' : '分支 ') + (branch.ports.length + 1)
   const port: Port = { id: uid(), label }
-  branch.ports.push(port)
+  branch.ports.splice(branch.ports.length - (branch.kind === 'event' ? 1 : 0), 0, port)
   return port
 }
 

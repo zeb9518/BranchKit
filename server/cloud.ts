@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { checkedBucket, CloudFailure, explainFailure } from './cloudErrors.ts'
-import { synchronize, requestSchema, type Bucket } from './revisions.ts'
+import type { Bucket } from './revisions.ts'
+import { assetChunk, syncWorkspace } from './cloudAssets.ts'
 
 const settings = z
   .strictObject({
@@ -175,7 +176,7 @@ export function cloud(home: string, connect = storage, vault = credentialVault(h
   return async (input: unknown) => {
     const { action, config, payload, binding } = z
       .strictObject({
-        action: z.enum(['status', 'test', 'save', 'disconnect', 'reconnect', 'forget', 'sync']),
+        action: z.enum(['status', 'test', 'save', 'disconnect', 'reconnect', 'forget', 'sync', 'asset']),
         config: z.unknown().optional(),
         payload: z.unknown().optional(),
         binding: z.string().optional(),
@@ -212,8 +213,10 @@ export function cloud(home: string, connect = storage, vault = credentialVault(h
         }
         if (current.paused) return { error: '云存储已断开，请重新连接后再同步。' }
         checkingProjects = true
-        const data = requestSchema.parse(payload)
-        return await synchronize(await open(current), data)
+        const bucket = await open(current)
+        return action === 'asset'
+          ? await assetChunk(bucket, payload)
+          : await syncWorkspace(bucket, payload)
       }
       const parsed = settings.safeParse(config)
       if (!parsed.success)

@@ -68,7 +68,11 @@
   grid-template-columns: repeat(auto-fill, minmax(min(318px, 100%), 1fr));
   gap: 14px;
   padding: 1px 22px 23px;
-  min-height: 245px;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-auto-rows: max-content;
+  align-content: start;
+  overscroll-behavior: contain;
 }
 .project-tile {
   border: 1px solid light-dark(#dde3ed, #384357);
@@ -106,6 +110,8 @@
 }
 .tile-map {
   height: 119px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
   position: relative;
   background:
     radial-gradient(#d3ddec 0.75px, transparent 0.9px) 0 0/14px 14px,
@@ -115,7 +121,8 @@
 }
 .tile-map svg[aria-hidden] {
   height: 92px;
-  max-width: 94%;
+  width: 94%;
+  min-width: 0;
 }
 .tile-tools {
   border-top: 1px solid light-dark(#edf0f6, #384357);
@@ -726,5 +733,58 @@ label > .target-btn,
   .dropdown,
   .target-pop {
     animation: appear 110ms ease-out;
+  }
+}
+.hub.browse {
+  overflow: hidden;
+}
+.hub.browse :is(.hub-toolbar, .hub-top, .hub-status) {
+  flex: none;
+}
+.hub-top {
+  flex-wrap: wrap;
+}
+.hub-toolbar button,
+.tile-tools button {
+  white-space: nowrap;
+}
+.tile-tools {
+  flex-wrap: wrap;
+}
+@media (max-width: 530px) {
+  .hub-top {
+    gap: 5px;
+    padding: 10px;
+  }
+  .hub-toolbar .search {
+    min-width: 100%;
+    max-width: none;
+  }
+  .hub-toolbar > button {
+    flex: 1;
+  }
+  .hub-status {
+    padding: 10px;
+  }
+  .hub-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .tile-map {
+    height: 84px;
+  }
+  .tile-map svg[aria-hidden] {
+    height: 70px;
+  }
+}
+@media (max-height: 420px) {
+  .hub.browse {
+    overflow: auto;
+  }
+  .hub.browse .hub-inside {
+    max-height: none;
+  }
+  .hub-grid {
+    overflow: visible;
   }
 }

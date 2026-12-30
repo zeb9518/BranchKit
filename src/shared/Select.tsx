@@ -7,6 +7,7 @@ export type Option = {
   icon?: ReactNode
   hint?: string
   title?: string
+  lines?: string[]
 }
 
 export function Select({
@@ -33,9 +34,13 @@ export function Select({
   const [query, filter] = useState('')
   const [cursor, set] = useState(0)
   const current = options.find((o) => o.value === value)
-  const visible = options.filter((o) =>
-    [o.label, o.hint, o.value].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
-  )
+  const term = query.trim().toLowerCase()
+  const matches = (line: string) => line.toLowerCase().includes(term)
+  const visible = !rect
+    ? []
+    : options.filter(
+        (o) => !term || matches([o.label, o.hint, o.value].join(' ')) || o.lines?.some(matches),
+      )
   function show() {
     filter('')
     set(
@@ -76,7 +81,8 @@ export function Select({
     }
   }, [rect])
   const above = rect && innerHeight - rect.bottom < 300 && rect.top > innerHeight / 2
-  const width = rect && Math.min(innerWidth - 16, Math.max(rect.width, search ? 248 : 168))
+  const width =
+    rect && Math.min(innerWidth - 16, Math.max(rect.width, options[0]?.lines ? 366 : search ? 248 : 168))
   const active = visible[cursor] ? id + '-' + cursor : undefined
   return (
     <>
@@ -178,9 +184,21 @@ export function Select({
                   className={i === cursor ? 'hovered' : ''}
                   onClick={() => pick(o)}
                 >
-                  {o.icon}
-                  <span>{o.label}</span>
-                  {o.hint && <small>{o.hint}</small>}
+                  {o.lines ? (
+                    <span className="target-summary">
+                      <span>
+                        {o.label}
+                        {o.hint && <small>{o.hint}</small>}
+                      </span>
+                      <small>{o.lines.find(matches) ?? o.lines[0]}</small>
+                    </span>
+                  ) : (
+                    <>
+                      {o.icon}
+                      <span>{o.label}</span>
+                      {o.hint && <small>{o.hint}</small>}
+                    </>
+                  )}
                   {current === o && <Check size={15} />}
                 </button>
               ))}

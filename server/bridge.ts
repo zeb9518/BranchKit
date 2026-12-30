@@ -4,6 +4,7 @@ import { cloud } from './cloud.ts'
 import type { Plugin } from 'vite'
 import { library } from './library.ts'
 import { projectSchema } from '../src/domain/projectFile.ts'
+import { inkTemplate } from './wenxian/template.ts'
 import { bundle } from './runtime.ts'
 import { z } from 'zod'
 export function bridge(): Plugin {
@@ -15,9 +16,11 @@ export function bridge(): Plugin {
       root = config.root
     },
     resolveId(name) {
-      if (name === id) return '\0' + id
+      if ([id, 'virtual:branchkit-ink'].includes(name)) return '\0' + name
     },
     load(name) {
+      if (name === '\0virtual:branchkit-ink')
+        return 'export default ' + JSON.stringify(inkTemplate(root, (f) => this.addWatchFile(f)))
       if (name === '\0' + id) {
         this.addWatchFile(root + '/src/player/canvas.ts')
         this.addWatchFile(root + '/src/domain/graph.ts')

@@ -1,7 +1,8 @@
 import { conditionLabel, nodeCondition } from '../domain/conditions'
 import { branchLabel, distribution, formatPercent } from '../domain/branches'
 import { Badge } from '../shared/NodeBadge'
-import { useEffect } from 'react'
+import { parseCue } from '../wenxian/atlas'
+import { memo, useEffect, useRef } from 'react'
 import {
   Handle,
   Position,
@@ -13,7 +14,7 @@ import {
   type EdgeProps,
   EdgeLabelRenderer,
 } from '@xyflow/react'
-import { EyeOff, LockKeyhole, Flag, Braces, GitMerge, Ellipsis, Plus, Layers } from 'lucide-react'
+import { EyeOff, LockKeyhole, Flag, Braces, GitMerge, Ellipsis, Plus, Layers, Route } from 'lucide-react'
 import { type Variable, type Block, isMulti, labels, width } from '../domain/graph'
 
 export type CardNode = Node<
@@ -21,6 +22,8 @@ export type CardNode = Node<
     block: Block
     variables: Variable[]
     incoming?: string[]
+    folded?: number
+    review?: () => void
     problem: boolean
     marked: boolean
     quick?: (port: string, point: { x: number; y: number }) => void
@@ -29,14 +32,27 @@ export type CardNode = Node<
   },
   'card'
 >
-export function Card({ id, data, selected }: NodeProps<CardNode>) {
+export function dialogueLines(n: Block) {
+  const lines = n.text.split('\n').filter((line) => line.trim())
+  if (!n.speaker) return lines
+  return lines.map((line) => {
+    const cue = parseCue(line.trim(), n.speaker)
+    return cue.speaker + '：' + cue.text
+  })
+}
+
+export const Card = memo(function Card({ id, data, selected }: NodeProps<CardNode>) {
   const { block: n, problem, running } = data
   const variable = data.variables.find((v) => v.id === n.variable)?.name
   const formula = n.kind === 'condition' ? conditionLabel(nodeCondition(n), data.variables) : ''
   const chances = n.kind === 'random' ? distribution(n.ports) : undefined
   const update = useUpdateNodeInternals()
+  const mounted = useRef(false)
   useEffect(() => {
-    update(id)
+    // React Flow's ResizeObserver batches newly visible nodes. Only invalidate
+    // an existing card when its handles may have moved within the same bounds.
+    if (mounted.current) update(id)
+    mounted.current = true
   }, [id, n.ports.length, n.risk?.to, n.text, update])
   function quick(e: React.MouseEvent<HTMLDivElement>, port: string) {
     e.stopPropagation()
@@ -71,11 +87,27 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
       <div className="card-head">
         <Badge kind={n.timeout ? 'timedChoice' : n.kind} />
         <strong>{n.title || labels[n.kind]}</strong>
-        {data.incoming && data.incoming.length > 1 && (
-          <span className="join-badge" title={'汇合 · ' + data.incoming.join(' / ')}>
-            <GitMerge size={13} />
-            {data.incoming.length}
-          </span>
+        {data.review ? (
+          <button
+            className={'route-btn nodrag nopan' + (data.folded ? ' folded' : '')}
+            aria-label={'评审路径 · ' + n.title}
+            title={data.folded ? '查看来路与去向 · 已折叠 ' + data.folded + ' 条连线' : '查看来路与去向'}
+            onClick={(e) => {
+              e.stopPropagation()
+              data.review?.()
+            }}
+          >
+            <Route size={14} />
+            {data.folded || null}
+          </button>
+        ) : (
+          data.incoming &&
+          data.incoming.length > 1 && (
+            <span className="join-badge" title={'汇合 · ' + data.incoming.join(' / ')}>
+              <GitMerge size={13} />
+              {data.incoming.length}
+            </span>
+          )
         )}
         <button
           title="配置节点"
@@ -89,14 +121,25 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
         </button>
       </div>
       {['story', 'choice', 'end'].includes(n.kind) && (
-        <div className={'card-text ' + (!n.text ? 'muted' : '')}>{n.text || '点击填写内容'}</div>
+        <div className={'card-text ' + (!n.text ? 'muted' : '')}>
+          {n.speaker && n.text
+            ? dialogueLines(n)
+                .slice(0, 2)
+                .map((line, i) => <span key={i}>{line}</span>)
+            : n.text || '点击填写内容'}
+        </div>
       )}
       {isMulti(n.kind) && (
         <div className="outputs">
           {n.ports.map((o, i) => (
             <div className="branch" key={o.id}>
-              <b>{n.kind === 'choice' ? branchLabel(i) : '⚄'}</b>
+              <b>{n.kind === 'choice' ? branchLabel(i) : n.kind === 'event' ? '◇' : '⚄'}</b>
               <span>{o.label}</span>
+              {n.kind === 'event' && (
+                <small className="branch-info">
+                  {i === n.ports.length - 1 ? '兜底' : '×' + (o.weight ?? 1)}
+                </small>
+              )}
               {o.condition && (
                 <small
                   className="branch-gate"
@@ -125,6 +168,20 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
               {outlet(i)}
             </div>
           ))}
+        </div>
+      )}
+      {n.kind === 'loop' && (
+        <div className="outputs conditions">
+          <div className="branch">
+            <b>↻</b>
+            <span>循环 {n.value} 次</span>
+            {outlet(0)}
+          </div>
+          <div className="branch">
+            <b>→</b>
+            <span>次数用尽</span>
+            {outlet(1)}
+          </div>
         </div>
       )}
       {n.kind === 'condition' && (
@@ -174,7 +231,7 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
       )}
     </div>
   )
-}
+})
 export function Link(props: EdgeProps) {
   const [path, x, y] = getBezierPath({ ...props, curvature: 0.47 })
   return (
