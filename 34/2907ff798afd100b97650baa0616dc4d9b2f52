@@ -1,0 +1,169 @@
+src/shared/Icon.tsx
+  s_1f91d1025480b2::t_aed6450a3c89a3 1-37
+src/editor/TargetPicker.tsx
+  s_1f91d1025480b2::t_90a2ecc96ad203 3
+  s_1f91d1025480b2::t_aed6450a3c89a3 4
+  s_1f91d1025480b2::t_058ed08653fd95 2
+src/editor/Note.tsx
+  s_1f91d1025480b2::t_aed6450a3c89a3 5
+  s_1f91d1025480b2::t_90a2ecc96ad203 4
+src/editor/alignment.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 1
+  s_1f91d1025480b2::t_1e530cb6963d9c 4
+src/domain/projectFile.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 8-11,20-28,77,97-101
+src/settings/Settings.tsx
+  s_1f91d1025480b2::t_90a2ecc96ad203 90,92-97,129-133,228,267-268,304-310,347-353,412-421,423-426
+  s_1f91d1025480b2::t_b3e55a30354d1c 1-3,117
+src/shared/useModal.ts
+  s_1f91d1025480b2::t_b3e55a30354d1c 1-23
+src/editor/Guide.tsx
+  s_1f91d1025480b2::t_aed6450a3c89a3 1-45
+src/projects/Projects.tsx
+  s_1f91d1025480b2::t_b3e55a30354d1c 1,5,408
+  s_1f91d1025480b2::t_90a2ecc96ad203 26,112-117,199-206,464-465,472-473
+  s_1f91d1025480b2::t_aed6450a3c89a3 3-4,27-28
+  s_1f91d1025480b2::t_01f7cb9f843e55 457
+  s_1f91d1025480b2::t_c55ef52a8c5fd4 2,25,395,400-401,403,405
+tests/graph.test.ts
+  s_1f91d1025480b2::t_aed6450a3c89a3 50
+  s_1f91d1025480b2::t_90a2ecc96ad203 3
+vite.config.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 4-20
+server/cloud.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 1,3,5,61-74,123-126,131-132,134-148,150-152,154,160-170,184-189,196-199,208-209,229-231
+src/player/canvas.ts
+  s_1f91d1025480b2::t_fae5d010fdc49e 46,49-50,56,103,215-225,316-324,331,334
+  s_1f91d1025480b2::t_90a2ecc96ad203 1-2,46,49-50,56,103,215-225,316-324,331,334
+server/credentials.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 89-91
+  s_1f91d1025480b2::t_276d15875147b8 1-88,92-112
+tests/playback.spec.ts
+  s_1f91d1025480b2::t_01f7cb9f843e55 61-62,67
+  s_1f91d1025480b2::t_b3c7cdab556aac 1-60,63-66,68-73
+src/settings/cloudSync.ts
+  s_1f91d1025480b2::t_b3e55a30354d1c 1-2,4-6,14,22,24-34,36-71,78-167,172-205
+  s_1f91d1025480b2::t_90a2ecc96ad203 3,7-13,15-21,23,35,72-77,168-171
+tests/cloud.test.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 3,7-8,30-33,38-47,51-55,58-62,64-68,72-76,118-130,135-137,143-150,162-170,183,185-187,206-211,252-256,319-322,324-328,331-335,339-343,351-398
+src/editor/CanvasTools.tsx
+  s_1f91d1025480b2::t_1e530cb6963d9c 1-168
+server/library.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 13-14
+src/player/Phone.tsx
+  s_1f91d1025480b2::t_90a2ecc96ad203 3,53-57,66-70
+  s_1f91d1025480b2::t_aed6450a3c89a3 4,11
+  s_1f91d1025480b2::t_3c7b3aa7fa4aeb 1,12-16,43,63
+server/pack.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 5
+src/editor/Editor.tsx
+  s_1f91d1025480b2::t_fae5d010fdc49e 55-56,1121
+  s_1f91d1025480b2::t_90a2ecc96ad203 48,52,83-88,162-165,239-242,281-284,296-301,366-370,445-450,533-547,570-574,578-582,584-588,679-684
+  s_1f91d1025480b2::t_1e530cb6963d9c 1-2,50,109,886,890,1073-1086
+  s_1f91d1025480b2::t_b3e55a30354d1c 4,60,1272-1294,1296
+  s_1f91d1025480b2::t_aed6450a3c89a3 6,8-47,49,51,57-59,61-82,89-108,110-161,166-238,243-280,285-295,302-365,371-395,397-412,416-417,420,422-444,451-532,548-569,575-577,583,589-678,685-885,887-889,891-1072,1087-1120,1122-1256,1258-1271,1295,1297-1337
+  s_1f91d1025480b2::t_baee038809c54b 7,1257
+  s_1f91d1025480b2::t_4621570f92a6d4 3,5,53-54,396,413-415,418-419,421
+src/editor/Stages.tsx
+  s_1f91d1025480b2::t_aed6450a3c89a3 4
+  s_1f91d1025480b2::t_90a2ecc96ad203 3
+src/editor/Cards.tsx
+  s_1f91d1025480b2::t_90a2ecc96ad203 162-164
+  s_1f91d1025480b2::t_351d7c6ba954f4 1,14-15,21,69-74,77
+src/editor/drag.ts
+  s_1f91d1025480b2::t_1e530cb6963d9c 1-7
+src/shared/Select.tsx
+  s_1f91d1025480b2::t_90a2ecc96ad203 4-10
+src/workspace/store.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 1,4,107-111
+src/export/doubridge.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 2-3
+  s_1f91d1025480b2::t_aed6450a3c89a3 39,52-53
+src/editor/Panels.tsx
+  s_1f91d1025480b2::t_aed6450a3c89a3 1,28
+  s_1f91d1025480b2::t_fae5d010fdc49e 2,109
+  s_1f91d1025480b2::t_90a2ecc96ad203 27,373-374
+  s_1f91d1025480b2::t_4cd232b779f49e 4-5,17,58-59,66-67,79-89,201-211
+src/main.tsx
+  s_1f91d1025480b2::t_b3e55a30354d1c 9-10
+  s_1f91d1025480b2::t_aed6450a3c89a3 1,3,5-8,11-12,25
+.gitignore
+  s_1f91d1025480b2::t_99f936818ec27d 7-9
+server/bridge.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 1-2,6,22-24,30-33,62-70
+src/editor/NodeLibrary.tsx
+  s_1f91d1025480b2::t_aed6450a3c89a3 2-12,14,16-47,49-118
+  s_1f91d1025480b2::t_1e530cb6963d9c 1,48
+  s_1f91d1025480b2::t_90a2ecc96ad203 13
+  s_1f91d1025480b2::t_7b2c8f17e6f7da 15
+src/export/handoff.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 2,5-10
+  s_1f91d1025480b2::t_fae5d010fdc49e 1,56
+src/styles/style.css
+  s_1f91d1025480b2::t_fae5d010fdc49e 1332-1337,1341,1344-1346,1352,1355,1363,1369,1374,1378-1379,1382,1386
+  s_1f91d1025480b2::t_961c948fb19f2c 1338-1340,1342-1343,1347-1351,1353-1354,1356-1362,1364-1368,1370-1373,1375-1377,1380-1381,1383-1385
+tests/new.spec.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 6-7
+  s_1f91d1025480b2::t_74f0ca2a3da626 508-546
+server/runtime.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 5
+src/projects/ProjectFields.tsx
+  s_1f91d1025480b2::t_b3e55a30354d1c 3-44
+  s_1f91d1025480b2::t_90a2ecc96ad203 2
+  s_1f91d1025480b2::t_67991cfa2337f1 1
+src/domain/graph.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 20,139-143,246-253
+README.md
+  s_1f91d1025480b2::t_01f7cb9f843e55 19,27-40,74,78-83,86-90
+  s_1f91d1025480b2::t_a976b593209b6e 91
+server/mcp.ts
+  s_1f91d1025480b2::t_aed6450a3c89a3 27-28
+  s_1f91d1025480b2::t_90a2ecc96ad203 9-17,26,58-61,90,121-124,146-151,160-163,174-177
+  s_1f91d1025480b2::t_5ad55426cc584e 8
+src/editor/StoryTiming.tsx
+  s_1f91d1025480b2::t_fae5d010fdc49e 3-22,24-30,38-52,55-63
+  s_1f91d1025480b2::t_90a2ecc96ad203 1-2,23,31-37,53-54
+server/revisions.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 3-4,38-42,132-138
+src/workspace/sync.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 2
+src/settings/McpGuide.tsx
+  s_1f91d1025480b2::t_aed6450a3c89a3 3
+src/player/Player.tsx
+  s_1f91d1025480b2::t_fae5d010fdc49e 1-2,5-25,27-32,34-133
+  s_1f91d1025480b2::t_90a2ecc96ad203 3
+  s_1f91d1025480b2::t_ae91ed21d90c5d 4,26,33
+src/editor/Commands.tsx
+  s_1f91d1025480b2::t_90a2ecc96ad203 46-48
+tests/project.test.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 3-4
+  s_1f91d1025480b2::t_aed6450a3c89a3 5-6
+src/player/playback.ts
+  s_1f91d1025480b2::t_90a2ecc96ad203 1,4,6-8,11-12
+  s_1f91d1025480b2::t_fae5d010fdc49e 2-3,5,9-10,13-64,66-69,71-72,74-75
+  s_1f91d1025480b2::t_94ec69ccbdb02f 65,70,73
+src/domain/routes.ts
+  s_1f91d1025480b2::t_dbc22430d12936 1-43
+src/shared/NodeBadge.tsx
+  s_1f91d1025480b2::t_cd19ce601886e8 1-20
+tests/playback.test.ts
+  s_1f91d1025480b2::t_92e3edcf18a863 1-55
+tests/studio.spec.ts
+  s_1f91d1025480b2::t_2375c91d6d0d39 80,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "342907ff798afd100b97650baa0616dc4d9b2f52",
+  "prompts": {},
+  "sessions": {
+    "s_1f91d1025480b2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c5da-a8a6-77a2-950a-d3aae333882a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fuzhangbin <sprout@sproutdeMacBook-Pro.local>"
+    }
+  }
+}
