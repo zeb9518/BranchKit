@@ -1,0 +1,123 @@
+.sticky {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid;
+  border-radius: 10px;
+  box-shadow:
+    0 2px 4px #3d414c0a,
+    0 5px 14px #3d414c0c;
+  color: #363a44;
+}
+.sticky.marked,
+.sticky:focus-within {
+  outline: 1.5px solid #5685ff;
+  outline-offset: 2px;
+}
+.note-header {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px 0 13px;
+  height: 35px;
+  color: #3c455797;
+  cursor: grab;
+  flex-shrink: 0;
+}
+.note-header:active {
+  cursor: grabbing;
+}
+.note-header > svg {
+  margin-right: auto;
+}
+.note-header > button {
+  height: 23px;
+  width: 23px;
+  border-radius: 5px;
+}
+.note-header > button:hover {
+  color: #303848;
+  background: #0000000a;
+}
+.note-colors {
+  display: flex;
+  gap: 6px;
+  margin-right: 5px;
+}
+.note-colors button {
+  border-radius: 50%;
+  width: 12px;
+  height: 12px;
+}
+.note-colors button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 1.5px white,
+    0 0 0 2.5px #43526c80;
+}
+.note-header button,
+.note-grip {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.sticky:is(:hover, :focus-within, .marked) :is(button, .note-grip) {
+  opacity: 1;
+}
+.sticky.readonly .note-header button {
+  visibility: hidden;
+}
+.sticky.readonly .note-header {
+  cursor: default;
+}
+.sticky textarea,
+.sticky textarea:focus {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  resize: none;
+  margin: 0 0 13px;
+  padding: 0 15px;
+  min-height: 0;
+  flex: 1;
+  line-height: 1.72;
+  color: inherit;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  user-select: text;
+}
+.sticky textarea::placeholder {
+  color: #3d465d80;
+}
+.note-grip {
+  width: 18px;
+  height: 18px;
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(
+    135deg,
+    transparent 45%,
+    #272f444a 46% 52%,
+    transparent 53% 61%,
+    #272f444a 62% 68%,
+    transparent 69%
+  );
+}
+.react-flow__node-note {
+  border-radius: 10px;
+}
+.tools .note-tool {
+  cursor: grab;
+}
+.tools .note-tool:hover {
+  color: #aa7300;
+  background: #fff5d1;
+}
+@media (hover: none) {
+  .note-header button,
+  .note-grip {
+    opacity: 1;
+  }
+}

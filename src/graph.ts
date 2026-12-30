@@ -1,0 +1,254 @@
+export const labels = {
+  start: '开始',
+  story: '剧情',
+  choice: '选项分支',
+  end: '结束',
+  condition: '条件判断',
+  effect: '变量赋值',
+  random: '随机分支',
+}
+export type Kind = keyof typeof labels
+export type Point = { x: number; y: number }
+export type Port = { id: string; label: string; to?: string }
+export type Block = {
+  id: string
+  kind: Kind
+  position: Point
+  title: string
+  text: string
+  ports: Port[]
+  variable: string
+  op: string
+  value: number
+}
+export type Variable = { id: string; name: string; value: number }
+export type Note = {
+  id: string
+  position: Point
+  text: string
+  color: number
+  width: number
+  height: number
+}
+export type Project = {
+  notes?: Note[]
+  id: string
+  name: string
+  genre: string
+  nodes: Block[]
+  variables: Variable[]
+}
+export function canvasItems(p: Project): Array<Block | Note> {
+  return [...p.nodes, ...(p.notes ?? [])]
+}
+export const uid = () => crypto.randomUUID()
+export const width = (k: Kind) => (k === 'start' ? 160 : k === 'choice' ? 252 : k === 'end' ? 212 : 228)
+export const height = (n: Block) =>
+  n.kind === 'start'
+    ? 60
+    : n.kind === 'choice'
+      ? 126 + n.ports.length * 39
+      : n.kind === 'condition'
+        ? 173
+        : n.kind === 'random'
+          ? 95 + n.ports.length * 39
+          : n.kind === 'effect'
+            ? 107
+            : 123
+export const isMulti = (k: Kind) => k === 'choice' || k === 'random'
+export const isLogic = (k: Kind) => k === 'effect' || k === 'condition'
+export function block(kind: Kind, x: number, y: number, variable = ''): Block {
+  const names =
+    kind === 'end'
+      ? []
+      : isMulti(kind)
+        ? ['选项 1', '选项 2']
+        : kind === 'condition'
+          ? ['满足', '不满足']
+          : ['下一步']
+  return {
+    id: uid(),
+    kind,
+    position: { x, y },
+    title: labels[kind],
+    text: kind === 'end' ? '故事到此结束。' : '',
+    ports: names.map((label) => ({ id: uid(), label })),
+    variable,
+    op: kind === 'effect' ? '+=' : '≥',
+    value: kind === 'effect' ? 1 : 60,
+  }
+}
+export function blank(name: string, genre: string): Project {
+  const start = block('start', 0, 30),
+    end = block('end', 570, 0)
+  start.ports[0].to = end.id
+  return { id: uid(), name, genre, nodes: [start, end], variables: [] }
+}
+export function demo(life = false): Project {
+  const p = blank(life ? '人生选择器' : '青云问道', life ? '人生模拟' : '修真')
+  const v = { id: uid(), name: life ? '经验' : '灵力', value: 50 }
+  p.variables = [v, { id: uid(), name: life ? '积蓄' : '悟性', value: life ? 100 : 8 }]
+  function make(k: Kind, x: number, y: number, title: string, text = '') {
+    return { ...block(k, x, y, v.id), title, text }
+  }
+  const a = make('start', 0, 211, '开始')
+  const b = make(
+    'choice',
+    225,
+    120,
+    life ? '毕业之后' : '山门抉择',
+    life ? '毕业在即，面对未来的生活，你会如何选择？' : '青云宗开山收徒，你站在山门前，将如何选择？',
+  )
+  const c = make(
+    'story',
+    572,
+    0,
+    life ? '前辈推荐' : '故人引荐',
+    life ? '学长把你的作品集交给了心仪已久的工作室。' : '守山弟子认出信上印记，领你穿过云雾缭绕的石阶。',
+  )
+  const d = make('condition', 572, 155, life ? '经验判断' : '灵力判定')
+  const e = make('effect', 572, 368, life ? '积累经验' : '潜心修炼')
+  e.value = 10
+  const f = make(
+    'end',
+    899,
+    54,
+    life ? '如愿入职' : '拜入仙门',
+    life ? '你走进了梦想中的工作室，开始第一天的工作。' : '你顺利拜入青云宗，成为一名内门弟子。',
+  )
+  const g = make(
+    'end',
+    899,
+    305,
+    life ? '自由职业' : '散修之路',
+    life ? '你开始独自接单，慢慢找到了自己的节奏。' : '你决定云游四方，在天地之间寻找自己的道。',
+  )
+  const choices = life
+    ? ['请学长推荐', '参加面试', '独立接单']
+    : ['出示引荐信', '参加入门试炼', '独自下山修行']
+  a.ports[0].to = b.id
+  b.ports = [c, d, e].map((n, i) => ({ id: uid(), label: choices[i], to: n.id }))
+  c.ports[0].to = f.id
+  d.ports[0].to = f.id
+  d.ports[1].to = g.id
+  e.ports[0].to = g.id
+  p.nodes = [a, b, c, d, e, f, g]
+  return p
+}
+export type Issue = { id: string; message: string }
+export function validate(p: Project): Issue[] {
+  const issues: Issue[] = []
+  const nodes = new Map(p.nodes.map((n) => [n.id, n]))
+  const starts = p.nodes.filter((n) => n.kind === 'start')
+  if (starts.length !== 1) issues.push({ id: '', message: '需要且只能有一个开始节点' })
+  for (const n of p.nodes) {
+    const fail = (message: string) => issues.push({ id: n.id, message })
+    if (!n.title.trim()) fail('请填写标题')
+    if (['story', 'choice', 'end'].includes(n.kind) && !n.text.trim()) fail('请填写内容')
+    if (isLogic(n.kind) && !p.variables.some((v) => v.id === n.variable)) fail('请选择有效变量')
+    if (isMulti(n.kind) && n.ports.length < 2) fail('至少需要两个分支')
+    for (const port of n.ports) {
+      if (!port.label.trim()) fail('请填写选项名称')
+      const next = nodes.get(port.to ?? '')
+      if (!next) fail('「' + port.label + '」未连接')
+      if (next?.kind === 'start') fail('不能连接到开始节点')
+    }
+  }
+  const seen = new Set<string>(),
+    active = new Set<string>()
+  function visit(n: Block) {
+    if (active.has(n.id)) {
+      issues.push({ id: n.id, message: '出现循环，请改接到后续节点' })
+      return
+    }
+    if (seen.has(n.id)) return
+    seen.add(n.id)
+    active.add(n.id)
+    for (const port of n.ports) {
+      const child = nodes.get(port.to ?? '')
+      if (child) visit(child)
+    }
+    active.delete(n.id)
+  }
+  if (starts[0]) visit(starts[0])
+  for (const n of p.nodes) if (!seen.has(n.id)) issues.push({ id: n.id, message: '从开始节点无法到达' })
+  return issues
+}
+export type Step = { id: string; values: Record<string, number>; note: string }
+export function initial(p: Project): Step {
+  return {
+    id: p.nodes.find((n) => n.kind === 'start')!.id,
+    values: Object.fromEntries(p.variables.map((v) => [v.id, v.value])),
+    note: '',
+  }
+}
+export function advance(p: Project, s: Step, choice?: string, draw = Math.random): Step {
+  const n = p.nodes.find((n) => n.id === s.id)!
+  const values = { ...s.values }
+  let port = n.ports[0],
+    note = ''
+  const key = n.variable,
+    x = values[key],
+    v = n.value
+  const name = p.variables.find((item) => item.id === key)?.name
+  if (n.kind === 'choice') port = n.ports.find((o) => o.id === choice)!
+  if (n.kind === 'random') port = n.ports[Math.floor(draw() * n.ports.length)]
+  if (isMulti(n.kind)) note = port?.label
+  if (n.kind === 'condition') {
+    const yes = (
+      { '≥': x >= v, '>': x > v, '=': x === v, '≤': x <= v, '<': x < v, '≠': x !== v } as Record<
+        string,
+        boolean
+      >
+    )[n.op]
+    port = n.ports[yes ? 0 : 1]
+    note = name + ' ' + x + ' ' + n.op + ' ' + v + ' · ' + port.label
+  }
+  if (n.kind === 'effect') {
+    values[key] = n.op === '+=' ? x + v : n.op === '-=' ? x - v : v
+    if (!Number.isFinite(values[key])) throw Error('数值超出范围')
+    note = name + ' ' + x + ' → ' + values[key]
+  }
+  if (!port?.to) throw Error('没有可用的出口')
+  return { id: port.to, values, note }
+}
+export function layout(p: Project) {
+  const depths = new Map<string, number>(),
+    incoming = new Map(p.nodes.map((n) => [n.id, 0]))
+  for (const n of p.nodes)
+    for (const o of n.ports) if (o.to) incoming.set(o.to, (incoming.get(o.to) ?? 0) + 1)
+  const queue = p.nodes.filter((n) => !incoming.get(n.id))
+  for (const n of queue) {
+    for (const o of n.ports) {
+      const next = p.nodes.find((a) => a.id === o.to)
+      if (!next) continue
+      depths.set(next.id, Math.max(depths.get(next.id) ?? 0, (depths.get(n.id) ?? 0) + 1))
+      incoming.set(next.id, incoming.get(next.id)! - 1)
+      if (!incoming.get(next.id)) queue.push(next)
+    }
+  }
+  const cols = new Map<number, Block[]>()
+  for (const n of p.nodes) {
+    const d = depths.get(n.id) ?? 0
+    cols.set(d, [...(cols.get(d) ?? []), n])
+  }
+  let x = 0
+  for (const [, col] of [...cols].sort(([a], [b]) => a - b)) {
+    let y = -col.reduce((sum, n) => sum + height(n) + 55, 0) / 2
+    for (const n of col) {
+      n.position = { x, y }
+      y += height(n) + 55
+    }
+    x += Math.max(...col.map((n) => width(n.kind))) + 98
+  }
+}
+
+// A provisional branch handle becomes a real option only after a successful connection.
+export function destination(p: Project, handle: string) {
+  const branch = p.nodes.find((n) => 'new:' + n.id === handle && isMulti(n.kind))
+  if (!branch) return p.nodes.flatMap((n) => n.ports).find((o) => o.id === handle)
+  const label = (branch.kind === 'choice' ? '选项 ' : '分支 ') + (branch.ports.length + 1)
+  const port: Port = { id: uid(), label }
+  branch.ports.push(port)
+  return port
+}
