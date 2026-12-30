@@ -243,12 +243,13 @@ header {
   flex: 1;
 }
 .library {
+  --library-inset: 14px;
   flex: none;
   width: 228px;
   background: light-dark(#fff, #1c2330);
   display: flex;
   flex-direction: column;
-  padding: 17px 14px 0;
+  padding: 17px var(--library-inset) 0;
   border-right: 1px solid light-dark(#e0e4ec, #384357);
   z-index: 3;
 }
@@ -301,9 +302,11 @@ kbd {
   border: 1px solid var(--border);
   font-size: 11px;
 }
-.scroll {
+.library .scroll {
   flex: 1;
-  overflow: auto;
+  margin-inline: calc(-1 * var(--library-inset));
+  padding-inline: var(--library-inset);
+  overflow: hidden auto;
   scrollbar-width: thin;
 }
 section {
@@ -962,8 +965,8 @@ textarea {
     margin-right: 7px;
   }
   .library {
+    --library-inset: 8px;
     width: 172px;
-    padding-inline: 8px;
   }
   .project-list {
     left: 38px;
@@ -977,8 +980,8 @@ textarea {
 }
 @media (max-width: 650px) {
   .library {
+    --library-inset: 4px;
     width: 60px;
-    padding-inline: 4px;
   }
   .lib-head,
   .library .search,
