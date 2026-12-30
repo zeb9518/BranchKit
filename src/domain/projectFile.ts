@@ -1,3 +1,4 @@
+import { operators } from './choices.ts'
 import { z } from 'zod'
 import { type Project, validate } from './graph.ts'
 
@@ -17,7 +18,21 @@ export const variableSchema = z.strictObject({
 export const kindSchema = z.enum(['start', 'story', 'choice', 'end', 'condition', 'effect', 'random'])
 export const probability = z.number().min(0).max(100).multipleOf(0.01).optional()
 export const timeoutSeconds = z.number().int().min(1).max(300)
-const port = z.strictObject({ id, label: z.string(), to: id.optional(), probability })
+export const choiceCondition = z
+  .strictObject({
+    variable: id,
+    op: z.enum(operators),
+    value: z.number(),
+    unmet: z.enum(['disable', 'hide']),
+  })
+  .optional()
+const port = z.strictObject({
+  id,
+  label: z.string(),
+  to: id.optional(),
+  probability,
+  condition: choiceCondition,
+})
 export const extras = {
   timing: z
     .union([
@@ -79,6 +94,7 @@ export const projectSchema = z
     for (const n of p.nodes) {
       if (n.timeout && (n.kind !== 'choice' || !n.ports.some((o) => o.id === n.timeout!.portId)))
         fail('限时选择需要有效的默认选项')
+      if (n.kind !== 'choice' && n.ports.some((o) => o.condition)) fail('仅选项分支可以设置触发条件')
       if (n.kind !== 'random' && n.ports.some((o) => o.probability !== undefined))
         fail('仅随机分支可以设置概率')
       if (n.timing && n.kind !== 'story') fail('仅剧情节点支持推进设置')
@@ -90,8 +106,7 @@ export const projectSchema = z
           : total !== (n.kind === 'condition' ? 2 : n.kind === 'end' ? 0 : 1)
       )
         fail('出口数量错误：' + n.title)
-      if (n.kind === 'condition' && !['≥', '>', '=', '≤', '<', '≠'].includes(n.op))
-        fail('判断运算符无效')
+      if (n.kind === 'condition' && !operators.some((op) => op === n.op)) fail('判断运算符无效')
       if (n.kind === 'effect' && !['+=', '-=', '='].includes(n.op)) fail('赋值运算符无效')
     }
   })

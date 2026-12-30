@@ -1,3 +1,4 @@
+import { conditionLabel } from '../domain/choices'
 import { branchLabel, distribution, formatPercent } from '../domain/branches'
 import { Badge } from '../shared/NodeBadge'
 import { useEffect } from 'react'
@@ -12,13 +13,13 @@ import {
   type EdgeProps,
   EdgeLabelRenderer,
 } from '@xyflow/react'
-import { Flag, Braces, GitMerge, Ellipsis, Plus, Layers } from 'lucide-react'
-import { type Block, isMulti, labels, width } from '../domain/graph'
+import { EyeOff, LockKeyhole, Flag, Braces, GitMerge, Ellipsis, Plus, Layers } from 'lucide-react'
+import { type Variable, type Block, isMulti, labels, width } from '../domain/graph'
 
 export type CardNode = Node<
   {
     block: Block
-    variable?: string
+    variables: Variable[]
     incoming?: string[]
     problem: boolean
     marked: boolean
@@ -29,7 +30,8 @@ export type CardNode = Node<
   'card'
 >
 export function Card({ id, data, selected }: NodeProps<CardNode>) {
-  const { block: n, variable, problem, running } = data
+  const { block: n, problem, running } = data
+  const variable = data.variables.find((v) => v.id === n.variable)?.name
   const chances = n.kind === 'random' ? distribution(n.ports) : undefined
   const update = useUpdateNodeInternals()
   useEffect(() => {
@@ -94,6 +96,20 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
             <div className="branch" key={o.id}>
               <b>{n.kind === 'choice' ? branchLabel(i) : '⚄'}</b>
               <span>{o.label}</span>
+              {o.condition && (
+                <small
+                  className="branch-gate"
+                  title={
+                    conditionLabel(o.condition, data.variables) +
+                    (o.condition.unmet === 'hide' ? ' · 不满足时隐藏' : ' · 不满足时置灰')
+                  }
+                >
+                  {o.condition.unmet === 'hide' ? <EyeOff size={12} /> : <LockKeyhole size={11} />}
+                  {n.timeout?.portId !== o.id && (
+                    <span>{conditionLabel(o.condition, data.variables)}</span>
+                  )}
+                </small>
+              )}
               {chances && <small className="branch-info">{formatPercent(chances.percentages[i])}</small>}
               {n.timeout?.portId === o.id && (
                 <small className="branch-info">{n.timeout.seconds}s 默认</small>

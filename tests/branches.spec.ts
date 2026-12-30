@@ -113,52 +113,192 @@ test('节点库可直接添加限时选择，关闭计时后保留选项', async
   await expect(page.getByLabel('选项 1', { exact: true })).toHaveValue('选项 1')
 })
 
-test('MCP 回放两条路线，导出 HTML 后超时仍按配置抽取分支', async ({ page }, testInfo) => {
-  const client = new Client({ name: 'branch-test', version: '1' })
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: ['--experimental-strip-types', 'server/mcp.ts'],
-    env: { BRANCHKIT_HOME: testInfo.outputPath('mcp') },
-  })
-  await client.connect(transport)
-  try {
-    async function call(name: string, args: Record<string, unknown>) {
-      const result = await client.callTool({ name: 'branchkit_' + name, arguments: args })
-      const text = (result.content as { text: string }[])[0].text
-      expect(result.isError, text).toBeFalsy()
-      return JSON.parse(text)
+type Call = (name: string, args: Record<string, unknown>) => Promise<any>
+const mcpTest = test.extend<{ call: Call }>({
+  call: async ({}, use, testInfo) => {
+    const client = new Client({ name: 'branch-test', version: '1' })
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--experimental-strip-types', 'server/mcp.ts'],
+      env: { BRANCHKIT_HOME: testInfo.outputPath('mcp') },
+    })
+    await client.connect(transport)
+    try {
+      async function call(name: string, args: Record<string, unknown>) {
+        const result = await client.callTool({ name: 'branchkit_' + name, arguments: args })
+        const text = (result.content as { text: string }[])[0].text
+        expect(result.isError, text).toBeFalsy()
+        return JSON.parse(text)
+      }
+      await use(call)
+    } finally {
+      await client.close()
     }
-    const { projectId } = await call('create', {
-      name: '倒计时',
-      nodes: [
-        { kind: 'start', id: 's', title: '开始', ports: [{ to: 'q' }] },
-        {
-          kind: 'choice',
-          id: 'q',
-          title: '选择',
-          text: '出发吗',
-          timeout: { seconds: 3, defaultOption: 2 },
-          ports: [{ to: 'a' }, { to: 'r' }],
-        },
-        { kind: 'random', id: 'r', title: '机遇', ports: [{ to: 'a', probability: 12.5 }, { to: 'b' }] },
-        { kind: 'end', id: 'a', title: '出发' },
-        { kind: 'end', id: 'b', title: '留守' },
-      ],
-    })
-    expect((await call('play', { projectId })).timeout).toEqual({ seconds: 3, defaultOption: 2 })
-    expect((await call('play', { projectId, choices: [0], draws: [0.125] })).trace.at(-1).id).toBe('b')
-    expect((await call('play', { projectId, choices: [0], draws: [0.12] })).trace.at(-1).id).toBe('a')
-    const { path } = await call('export', { projectId, format: 'html' })
-    await page.clock.install()
-    await page.addInitScript(() => {
-      Math.random = () => 0.25
-    })
-    await page.goto(pathToFileURL(path).href)
-    const canvas = page.locator('canvas')
-    await expect(canvas).toHaveAttribute('aria-label', /3 秒 · 超时选择 选项 2/)
-    await page.clock.fastForward(3100)
-    await expect(canvas).toHaveAttribute('aria-label', /留守/)
-  } finally {
-    await client.close()
-  }
+  },
+})
+
+mcpTest('MCP 回放两条路线，导出 HTML 后超时仍按配置抽取分支', async ({ page, call }) => {
+  const { projectId } = await call('create', {
+    name: '倒计时',
+    nodes: [
+      { kind: 'start', id: 's', title: '开始', ports: [{ to: 'q' }] },
+      {
+        kind: 'choice',
+        id: 'q',
+        title: '选择',
+        text: '出发吗',
+        timeout: { seconds: 3, defaultOption: 2 },
+        ports: [{ to: 'a' }, { to: 'r' }],
+      },
+      { kind: 'random', id: 'r', title: '机遇', ports: [{ to: 'a', probability: 12.5 }, { to: 'b' }] },
+      { kind: 'end', id: 'a', title: '出发' },
+      { kind: 'end', id: 'b', title: '留守' },
+    ],
+  })
+  expect((await call('play', { projectId })).timeout).toEqual({ seconds: 3, defaultOption: 2 })
+  expect((await call('play', { projectId, choices: [0], draws: [0.125] })).trace.at(-1).id).toBe('b')
+  expect((await call('play', { projectId, choices: [0], draws: [0.12] })).trace.at(-1).id).toBe('a')
+  const { path } = await call('export', { projectId, format: 'html' })
+  await page.clock.install()
+  await page.addInitScript(() => {
+    Math.random = () => 0.25
+  })
+  await page.goto(pathToFileURL(path).href)
+  const canvas = page.locator('canvas')
+  await expect(canvas).toHaveAttribute('aria-label', /3 秒 · 超时选择 选项 2/)
+  await page.clock.fastForward(3100)
+  await expect(canvas).toHaveAttribute('aria-label', /留守/)
+})
+
+mcpTest('MCP 与离线 HTML 使用相同的可见选项编号和超时选择', async ({ page, call }) => {
+  const rule = { variable: 'energy', op: '≥', value: 60 }
+  const { projectId } = await call('create', {
+    name: '入山',
+    variables: [{ id: 'energy', name: '灵力', value: 50 }],
+    nodes: [
+      { kind: 'start', id: 's', title: '开始', ports: [{ to: 'q' }] },
+      {
+        kind: 'choice',
+        id: 'q',
+        title: '进山',
+        text: '前路有阻',
+        timeout: { seconds: 3, defaultOption: 1 },
+        ports: [
+          { to: 'a', label: '御剑', condition: { ...rule, unmet: 'hide' } },
+          { to: 'a', label: '破阵', condition: { ...rule, unmet: 'disable' } },
+          { to: 'b', label: '绕路' },
+        ],
+      },
+      { kind: 'end', id: 'a', title: '登顶' },
+      { kind: 'end', id: 'b', title: '入谷' },
+    ],
+  })
+  const waiting = await call('play', { projectId })
+  expect(waiting.options).toEqual(['破阵', '绕路'])
+  expect(waiting.disabledOptions).toEqual([{ option: 1, reason: '需要灵力 ≥ 60（当前 50）' }])
+  expect(waiting.timeout.defaultOption).toBe(2)
+  for (const choice of [2, 0])
+    expect((await call('play', { projectId, choices: [choice] })).trace.at(-1).id).toBe('b')
+  const { path } = await call('export', { projectId, format: 'html' })
+  await page.clock.install()
+  await page.goto(pathToFileURL(path).href)
+  const canvas = page.locator('canvas')
+  await expect(canvas).toHaveAttribute('aria-label', /超时选择 绕路.*破阵（不可选）/)
+  await expect(canvas).not.toHaveAttribute('aria-label', /御剑/)
+  await page.clock.fastForward(3100)
+  await expect(canvas).toHaveAttribute('aria-label', /入谷/)
+})
+
+test('编辑属性条件、阻止误删引用、刷新后按置灰和隐藏规则试玩', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('.card.choice').click()
+  const rows = page.locator('.port-config')
+  const first = rows.nth(0),
+    second = rows.nth(1)
+  await first.getByText('添加条件').click()
+  await first.getByLabel('项目变量').click()
+  await page.getByRole('option', { name: /悟性/ }).click()
+  await first.getByLabel('比较方式').click()
+  await page.getByRole('option', { name: /^> 大于$/ }).click()
+  await first.getByLabel('触发数值').fill('8')
+  await second.getByText('添加条件').click()
+  await second.getByLabel('触发数值').fill('60')
+  await second.getByText('隐藏').click()
+  await page.reload()
+  await expect(page.locator('.branch-gate')).toHaveText(['悟性 > 8', '灵力 ≥ 60'])
+  await page.locator('.var').filter({ hasText: '悟性' }).click()
+  await page.getByTitle('删除变量').click()
+  await expect(page.getByRole('alert')).toContainText('仍有节点使用')
+  await button(page, '取消').click()
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await expect(page.locator('.answer')).toHaveCount(2)
+  await expect(page.locator('.answer').first()).toBeDisabled()
+  await expect(page.locator('.answer').first()).toContainText('需要悟性 > 8（当前 8）')
+  await expect(button(page, '参加入门试炼')).toHaveCount(0)
+  await button(page, '独自下山修行').click()
+  await expect(page.locator('.type-label')).toContainText('散修之路')
+  await button(page, '关闭').click()
+  await page.locator('.card.choice').click()
+  await first.getByLabel('移除条件').click()
+  await expect(page.locator('.branch-gate')).toHaveText(['灵力 ≥ 60'])
+})
+
+test('手机预览不能点击置灰项，隐藏默认项不泄露，超时选首个可用项', async ({ page }) => {
+  const p = demo(),
+    n = p.nodes[1]
+  const rule = { variable: p.variables[0].id, op: '≥' as const, value: 60 }
+  n.ports[0].condition = { ...rule, unmet: 'hide' }
+  n.ports[1].condition = { ...rule, unmet: 'disable' }
+  n.timeout = { seconds: 2, portId: n.ports[0].id }
+  await open(page, p)
+  await button(page, '手机预览').click()
+  const canvas = page.frameLocator('iframe').locator('canvas')
+  await expect(canvas).toHaveAttribute(
+    'aria-label',
+    /超时选择 独自下山修行.*参加入门试炼（不可选）需要灵力 ≥ 60/,
+  )
+  await expect(canvas).not.toHaveAttribute('aria-label', /引荐信/)
+  await canvas.dispatchEvent('pointerup', { clientX: 196, clientY: 718, button: 0 })
+  await expect(canvas).toHaveAttribute('aria-label', /山门抉择/)
+  await expect(canvas).toHaveAttribute('aria-label', /散修之路/)
+})
+
+test('全部隐藏时可回退或重开，不经过任何被锁住的分支', async ({ page }) => {
+  await page.clock.install()
+  const p = demo(),
+    n = p.nodes[1]
+  for (const o of n.ports)
+    o.condition = { variable: p.variables[0].id, op: '≥', value: 60, unmet: 'hide' }
+  n.timeout = { seconds: 2, portId: n.ports[0].id }
+  await open(page, p)
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await page.clock.fastForward(3000)
+  await expect(page.getByRole('alert')).toContainText('没有可选项')
+  await expect(page.getByRole('timer')).toHaveCount(0)
+  await button(page, '上一步').click()
+  await expect(button(page, '开始试玩')).toBeVisible()
+  await button(page, '关闭').click()
+  await button(page, '手机预览').click()
+  await expect(page.frameLocator('iframe').locator('canvas')).toHaveAttribute(
+    'aria-label',
+    /暂无可选项 · 重新开始/,
+  )
+})
+
+test('没有变量时从选项直接创建变量并绑定', async ({ page }) => {
+  await page.goto('/')
+  await button(page, '新建项目').first().click()
+  await page.getByLabel('项目名称').fill('测试属性')
+  await button(page, '创建项目').click()
+  await page.locator('.library-item').filter({ hasText: '选项分支' }).click()
+  const second = page.locator('.port-config').nth(1)
+  await second.getByText('添加条件').click()
+  await page.getByLabel('变量名称').fill('声望')
+  await page.getByLabel('初始值').fill('15')
+  await button(page, '保存').click()
+  await expect(second.getByLabel('项目变量')).toContainText('声望')
+  await expect(second.getByLabel('触发数值')).toHaveValue('15')
+  await expect(page.locator('.option-condition')).toHaveCount(1)
 })

@@ -1351,16 +1351,8 @@ textarea {
   padding: 5px;
   gap: 6px;
 }
-.port-config:has(.create-side) {
+.port-config:has(.option-actions) {
   grid-template-columns: minmax(0, 1fr);
-}
-.create-side span {
-  margin-left: auto;
-  max-width: 56%;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  color: light-dark(#64748b, #a1afc5);
 }
 .create-side:hover,
 .join-badge,

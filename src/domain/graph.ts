@@ -1,3 +1,4 @@
+import { choiceState, compare, type ChoiceCondition } from './choices.ts'
 import { distribution, randomPort, timeoutPort } from './branches.ts'
 export const labels = {
   start: '开始',
@@ -10,7 +11,13 @@ export const labels = {
 }
 export type Kind = keyof typeof labels
 export type Point = { x: number; y: number }
-export type Port = { id: string; label: string; to?: string; probability?: number }
+export type Port = {
+  id: string
+  label: string
+  to?: string
+  probability?: number
+  condition?: ChoiceCondition
+}
 export type Block = {
   id: string
   kind: Kind
@@ -202,6 +209,11 @@ export function validate(p: Project): Issue[] {
     if (isLogic(n.kind) && !p.variables.some((v) => v.id === n.variable)) fail('请选择有效变量')
     if (isMulti(n.kind) && n.ports.length < 2) fail('至少需要两个分支')
     for (const port of n.ports) {
+      if (
+        port.condition &&
+        (n.kind !== 'choice' || !p.variables.some((v) => v.id === port.condition!.variable))
+      )
+        fail('「' + port.label + '」的触发条件缺少有效的项目变量')
       if (!port.label.trim()) fail('请填写选项名称')
       const next = nodes.get(port.to ?? '')
       if (!next) fail('「' + port.label + '」未连接')
@@ -246,8 +258,10 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
     v = n.value
   const name = p.variables.find((item) => item.id === key)?.name
   if (n.kind === 'choice') {
-    const selected = choice === null ? timeoutPort(n) : n.ports.find((o) => o.id === choice)
-    if (!selected) throw Error('没有可用的选项')
+    const { options, timeout } = choiceState(n, values, p.variables)
+    const selected =
+      choice === null ? timeout : options.find((o) => o.port.id === choice && !o.reason)?.port
+    if (!selected) throw Error('没有可用的选项，请检查触发条件')
     port = selected
     note = (choice === null ? '超时 · ' : '') + port.label
   }
@@ -256,16 +270,7 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
     note = port.label
   }
   if (n.kind === 'condition') {
-    const yes = (
-      {
-        '≥': x >= v,
-        '>': x > v,
-        '=': x === v,
-        '≤': x <= v,
-        '<': x < v,
-        '≠': x !== v,
-      } as Record<string, boolean>
-    )[n.op]
+    const yes = compare(x, n.op, v)
     port = n.ports[yes ? 0 : 1]
     note = name + ' ' + x + ' ' + n.op + ' ' + v + ' · ' + port.label
   }

@@ -1,3 +1,4 @@
+import { OptionCondition, comparisons, VariableSelect } from './OptionCondition'
 import { branchLabel, distribution, removePort } from '../domain/branches'
 import { ChoiceTimeout, ProbabilitySummary, ProbabilityField } from './BranchSettings'
 import { Select } from '../shared/Select'
@@ -64,7 +65,7 @@ export function Inspector({
   n: Block
   remove: () => void
   copy: () => void
-  variable: () => void
+  variable: (portId?: string) => void
   addSide: (port: string) => void
   incoming?: string[]
 }) {
@@ -115,21 +116,14 @@ export function Inspector({
         <>
           <label>
             项目变量
-            <Select
-              label="项目变量"
-              placeholder="选择变量"
+            <VariableSelect
+              variables={p.variables}
               value={n.variable}
-              search={p.variables.length > 6 ? '搜索变量' : undefined}
-              options={p.variables.map((v) => ({
-                value: v.id,
-                label: v.name,
-                hint: '初始值 ' + v.value,
-              }))}
               change={(value) => patch((m) => (m.variable = value))}
             />
           </label>
           {!p.variables.length && (
-            <button className="secondary wide" onClick={variable}>
+            <button className="secondary wide" onClick={() => variable()}>
               <Plus size={15} />
               添加变量
             </button>
@@ -140,21 +134,15 @@ export function Inspector({
               <Select
                 label={n.kind === 'condition' ? '判断条件' : '赋值方式'}
                 value={n.op}
-                options={(n.kind === 'condition'
-                  ? [
-                      ['≥', '大于等于'],
-                      ['>', '大于'],
-                      ['=', '等于'],
-                      ['≤', '小于等于'],
-                      ['<', '小于'],
-                      ['≠', '不等于'],
-                    ]
-                  : [
-                      ['+=', '增加'],
-                      ['-=', '减少'],
-                      ['=', '设为'],
-                    ]
-                ).map(([op, hint]) => ({ value: op, label: op, hint }))}
+                options={
+                  n.kind === 'condition'
+                    ? comparisons
+                    : [
+                        ['+=', '增加'],
+                        ['-=', '减少'],
+                        ['=', '设为'],
+                      ].map(([op, hint]) => ({ value: op, label: op, hint }))
+                }
                 change={(op) => patch((m) => (m.op = op))}
               />
               <input
@@ -174,6 +162,11 @@ export function Inspector({
             {isMulti(n.kind) ? '分支选项' : '连接到'}
             {chances && <small>分支概率</small>}
           </div>
+          {n.kind === 'choice' && n.ports.every((o) => o.condition) && (
+            <div className="condition-warning">
+              每个选项都有限制，建议保留一个无条件选项，避免玩家无路可走。
+            </div>
+          )}
           {chances && (
             <ProbabilitySummary
               chances={chances}
@@ -216,16 +209,38 @@ export function Inspector({
                 port={o}
                 change={(id) => patch((m) => (m.ports[i].to = id))}
               />
-              {n.kind === 'choice' && o.to && (
-                <button
-                  className="create-side"
-                  disabled={n.ports.length >= 256 || p.nodes.length >= 2000}
-                  onClick={() => addSide(o.id)}
-                  title="保留原选项，新支线结束后回到同一目标"
-                >
-                  <GitBranchPlus size={14} />
-                  添加支线<span>回到 {p.nodes.find((q) => q.id === o.to)?.title}</span>
-                </button>
+              {n.kind === 'choice' && (
+                <div className="option-actions">
+                  <OptionCondition
+                    condition={o.condition}
+                    variables={p.variables}
+                    createVariable={() => variable(o.id)}
+                    change={(next, editing) =>
+                      patch(
+                        (m) => {
+                          if (next) m.ports[i].condition = next
+                          else delete m.ports[i].condition
+                        },
+                        editing ? o.id + 'condition' : undefined,
+                      )
+                    }
+                  />
+                  {o.to && (
+                    <button
+                      className="create-side"
+                      disabled={n.ports.length >= 256 || p.nodes.length >= 2000}
+                      onClick={() => addSide(o.id)}
+                      title={
+                        '保留原选项，新支线结束后回到「' +
+                        p.nodes.find((q) => q.id === o.to)?.title +
+                        '」'
+                      }
+                    >
+                      <GitBranchPlus size={14} />
+                      添加支线
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ))}

@@ -1,6 +1,12 @@
 import { Timer, RotateCcw } from 'lucide-react'
 import type { Block } from '../domain/graph'
-import { branchLabel, defaultTimeout, distribution, formatPercent } from '../domain/branches'
+import {
+  branchLabel,
+  defaultTimeout,
+  distribution,
+  formatPercent,
+  timeoutPort,
+} from '../domain/branches'
 import { presetLabels } from '../shared/NodeBadge'
 import { Select } from '../shared/Select'
 import './branches.css'
@@ -64,6 +70,9 @@ export function ChoiceTimeout({ node, patch }: { node: Block; patch: Patch }) {
             />
           </div>
         </div>
+      )}
+      {timeoutPort(node)?.condition && (
+        <small className="timeout-fallback">默认选项未解锁时，自动选择第一个可用选项。</small>
       )}
     </div>
   )

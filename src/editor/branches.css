@@ -146,3 +146,120 @@
 .choice-countdown.urgent {
   color: light-dark(#c53946, #ff8998);
 }
+.option-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.add-condition,
+.condition-heading,
+.condition-mode,
+.condition-mode div,
+.branch-gate {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.add-condition {
+  padding: 5px;
+  color: var(--blue);
+  border-radius: 6px;
+}
+.add-condition:hover {
+  background: light-dark(#edf3ff, #243652);
+}
+.option-condition {
+  width: 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 7px;
+}
+.condition-heading {
+  color: light-dark(#52637d, #b6c5dc);
+  font-weight: 550;
+}
+.condition-heading button {
+  margin-left: auto;
+  height: 21px;
+}
+.condition-heading .icon svg {
+  width: 14px;
+}
+.condition-inputs {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 56px minmax(68px, 30%);
+  gap: 6px;
+}
+.condition-inputs .target-btn {
+  gap: 3px;
+  padding: 0 7px;
+}
+.condition-inputs .target-btn small {
+  display: none;
+}
+.condition-inputs input:not(.search input) {
+  height: 36px;
+  padding: 6px;
+}
+.condition-mode {
+  justify-content: space-between;
+  color: light-dark(#5e6c81, #b9c6d9);
+}
+.condition-mode div {
+  border-radius: 8px;
+  background: light-dark(#e8edf5, #232e40);
+  padding: 3px;
+  gap: 2px;
+}
+.condition-mode button {
+  padding: 5px 11px;
+  border-radius: 6px;
+  gap: 5px;
+}
+.condition-mode button[aria-pressed='true'] {
+  background: light-dark(#fff, #354764);
+  box-shadow: 0 1px 3px #101e3717;
+  color: var(--blue);
+  font-weight: 550;
+}
+.condition-warning,
+.timeout-fallback {
+  display: block;
+  font-size: 12px;
+  margin-top: 9px;
+  line-height: 1.6;
+  color: light-dark(#935919, #f7c281);
+}
+.branch-gate {
+  margin-left: auto;
+  flex: none;
+  max-width: 48%;
+  color: light-dark(#724bc6, #c4adff);
+  font-size: 11px;
+  gap: 3px;
+}
+.branch-gate svg,
+.answer svg {
+  flex: none;
+}
+.branch-gate + .branch-info {
+  margin-left: 0;
+}
+.answer span {
+  overflow-wrap: anywhere;
+}
+.answer:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  background: light-dark(#f2f4f7, #222b39);
+  border-color: light-dark(#e8ebf1, #343e50);
+  color: light-dark(#68768b, #a4b1c5);
+}
+.answer small {
+  display: block;
+  margin-top: 4px;
+  color: inherit;
+}

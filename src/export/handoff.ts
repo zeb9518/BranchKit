@@ -1,3 +1,4 @@
+import { conditionLabel } from '../domain/choices.ts'
 import { distribution, formatPercent, timeoutPort } from '../domain/branches.ts'
 import { timingLabel } from '../player/playback.ts'
 import { labels, isLogic, type Project } from '../domain/graph.ts'
@@ -57,7 +58,12 @@ export function script(p: Project) {
     if (n.kind === 'story') lines.push('推进 · ' + timingLabel(n))
     if (n.timeout)
       lines.push(
-        '限时选择 · ' + n.timeout.seconds + ' 秒，超时默认选择「' + timeoutPort(n)?.label + '」',
+        '限时选择 · ' +
+          n.timeout.seconds +
+          ' 秒，超时默认选择「' +
+          timeoutPort(n)?.label +
+          '」' +
+          (timeoutPort(n)?.condition ? '，不可用时改选首个可用项' : ''),
       )
     if (n.visual) lines.push('场景说明 · ' + n.visual)
     if (isLogic(n.kind))
@@ -71,6 +77,13 @@ export function script(p: Project) {
       lines.push(
         '- ' +
           o.label +
+          (o.condition
+            ? '（需要' +
+              conditionLabel(o.condition, p.variables) +
+              '，不满足时' +
+              (o.condition.unmet === 'hide' ? '隐藏' : '置灰') +
+              '）'
+            : '') +
           (chances ? ' (' + formatPercent(chances[i]) + ')' : '') +
           ' → ' +
           names.get(o.to!),

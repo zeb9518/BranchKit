@@ -1,7 +1,8 @@
-import { timeoutPort } from '../domain/branches'
+import { choiceState } from '../domain/choices'
 import { useEffect, useEffectEvent, useState } from 'react'
 import {
   Timer,
+  LockKeyhole,
   Check,
   ChevronRight,
   Flag,
@@ -27,7 +28,8 @@ export function Player({
   const s = steps.at(-1)!,
     n = p.nodes.find((a) => a.id === s.id)!
   const [paused, pause] = useState(false)
-  const seconds = n.timeout?.seconds ?? duration(n)
+  const choices = n.kind === 'choice' ? choiceState(n, s.values, p.variables) : undefined
+  const seconds = choices?.blocked ? 0 : (n.timeout?.seconds ?? duration(n))
   const [remaining, setRemaining] = useState(0)
   const tick = useEffectEvent(() => next(n.timeout ? null : undefined))
   const [timer] = useState(readingTimer)
@@ -78,11 +80,11 @@ export function Player({
       </div>
       {(n.stage || n.speaker) && <p>{[n.stage, n.speaker].filter(Boolean).join(' · ')}</p>}
       <p className="narration">{n.kind === 'start' ? p.name : n.text}</p>
-      {n.timeout && (
+      {choices?.timeout && (
         <div className={'choice-countdown' + (remaining <= 3 ? ' urgent' : '')}>
           <Timer size={15} />
           <b role="timer">{remaining} 秒</b>
-          <span>超时选择「{timeoutPort(n)?.label}」</span>
+          <span>超时选择「{choices.timeout.label}」</span>
           <button onClick={() => pause(!paused)}>{paused ? '继续计时' : '暂停计时'}</button>
         </div>
       )}
@@ -92,11 +94,15 @@ export function Player({
         </button>
       )}
       {error && <p role="alert">{error}</p>}
-      {n.kind === 'choice' ? (
-        n.ports.map((o) => (
-          <button key={o.id} className="answer" onClick={() => next(o.id)}>
-            {o.label}
-            <ChevronRight size={16} />
+      {choices?.blocked && <p role="alert">当前属性没有可选项，请回退或调整触发条件。</p>}
+      {choices ? (
+        choices.options.map(({ port, reason }) => (
+          <button key={port.id} className="answer" disabled={!!reason} onClick={() => next(port.id)}>
+            <span>
+              {port.label}
+              {reason && <small>{reason}</small>}
+            </span>
+            {reason ? <LockKeyhole size={15} /> : <ChevronRight size={16} />}
           </button>
         ))
       ) : n.kind === 'end' ? (

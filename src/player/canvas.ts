@@ -1,4 +1,5 @@
-import { branchLabel, timeoutPort } from '../domain/branches.ts'
+import { choiceState } from '../domain/choices.ts'
+import { branchLabel } from '../domain/branches.ts'
 import { duration, readingTimer, toScene } from './playback.ts'
 import { initial, type Project, type Step } from '../domain/graph.ts'
 
@@ -197,12 +198,12 @@ function draw() {
   const n = index.get(state.id)!
   const heading = error ? '暂时无法继续' : n.speaker?.trim() || n.title
   const story = error ? '本次数值无法结算，请重新开始。' : n.text
-  const options =
-    error || n.kind === 'end'
-      ? [{ id: '', label: '重新开始' }]
-      : n.kind === 'story'
-        ? [{ id: '', label: '继续' }]
-        : n.ports
+  const choices =
+    !error && n.kind === 'choice' ? choiceState(n, state.values, project.variables) : undefined
+  const options: { id: string; label: string; reason?: string }[] = choices
+    ? choices.options.map(({ port, reason }) => ({ id: port.id, label: port.label, reason }))
+    : [{ id: '', label: error || n.kind === 'end' ? '重新开始' : '继续' }]
+  if (choices?.blocked) options.push({ id: '', label: '暂无可选项 · 重新开始' })
   const lineHeight = 26
   font(17)
   const lines = wrap(story, w - 40)
@@ -213,8 +214,8 @@ function draw() {
     Math.min(page, chunks - 1) * capacity,
     (Math.min(page, chunks - 1) + 1) * capacity,
   )
-  const timedChoice = !error && n.timeout
-  const seconds = error ? 0 : (n.timeout?.seconds ?? duration(n, content.join('')))
+  const timedChoice = choices?.timeout
+  const seconds = error || choices?.blocked ? 0 : (n.timeout?.seconds ?? duration(n, content.join('')))
   if (seconds && onLast && !timedChoice) options[0].label = '跳过等待 · ' + seconds + ' 秒'
   const remaining = timer.update(
     timedChoice ? n.id : state.id + ':' + page,
@@ -223,7 +224,7 @@ function draw() {
     () => {
       if (!onLast) page++
       else {
-        previous = timedChoice ? '超时 · ' + timeoutPort(n)?.label : ''
+        previous = timedChoice ? '超时 · ' + timedChoice.label : ''
         page = 0
         progress(timedChoice ? null : undefined)
       }
@@ -254,7 +255,7 @@ function draw() {
     pill(0, 31, clockWidth, 26, 13, remaining <= 3 ? '#ffd3cb' : '#fae2bb')
     text(clock, 11, 44, remaining <= 3 ? '#9c2c25' : '#503819')
     text(
-      short('超时选择「' + timeoutPort(n)?.label + '」', w - clockWidth - 10),
+      short('超时选择「' + timedChoice.label + '」', w - clockWidth - 10),
       clockWidth + 10,
       44,
       '#fff6e2',
@@ -291,9 +292,20 @@ function draw() {
     ctx.fillStyle = '#ffffff29'
     ctx.fillRect(66, first - 21, w - 66, 1)
   }
-  function button(row: number, label: string, run: () => void, secondary = false) {
+  function button(row: number, label: string, run: () => void, secondary = false, reason?: string) {
     const by = first + row * 64
-    const letter = n.kind === 'choice' && !secondary && !error
+    if (reason) {
+      pill(0, by, w, 53, 16, '#d3d9e2')
+      pill(13, by + 12, 29, 29, 10, '#bdc6d2')
+      font(13, 650)
+      text(branchLabel(row + startOption), 23, by + 27, '#536176')
+      font(15, 550)
+      text(short(label, w - 65), 54, by + 17, '#4b596c')
+      font(12)
+      text(short(reason, w - 65), 54, by + 36, '#536176')
+      return
+    }
+    const letter = !!choices && !choices.blocked && !secondary
     pill(0, by, w, 53, 16, secondary ? '#ffffff14' : letter ? '#f5f6f8' : '#fae2bb')
     if (letter) {
       pill(13, by + 12, 29, 29, 10, '#e1e7f0')
@@ -308,14 +320,20 @@ function draw() {
     hits.push({ x: ox, y: oy + by * scale, w: w * scale, h: 53 * scale, run })
   }
   buttons.forEach((o, i) =>
-    button(i, o.label, () => {
-      if (error || n.kind === 'end') start()
-      else {
-        previous = n.kind === 'choice' ? o.label : ''
-        page = 0
-        progress(o.id)
-      }
-    }),
+    button(
+      i,
+      o.label,
+      () => {
+        if (error || n.kind === 'end' || choices?.blocked) start()
+        else {
+          previous = n.kind === 'choice' ? o.label : ''
+          page = 0
+          progress(o.id)
+        }
+      },
+      false,
+      o.reason,
+    ),
   )
   if (!onLast || more) button(buttons.length, onLast ? '更多选项' : '下一页', () => page++, true)
   else if (startOption > 0) button(buttons.length, '返回首组选项', () => (page = chunks - 1), true)
@@ -323,9 +341,9 @@ function draw() {
     'aria-label',
     [
       heading,
-      ...(timedChoice && onLast ? [remaining + ' 秒 · 超时选择 ' + timeoutPort(n)?.label] : []),
+      ...(timedChoice && onLast ? [remaining + ' 秒 · 超时选择 ' + timedChoice.label] : []),
       ...content,
-      ...buttons.map((b) => b.label),
+      ...buttons.map((b) => (b.reason ? b.label + '（不可选）' + b.reason : b.label)),
     ].join(' · '),
   )
 }

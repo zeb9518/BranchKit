@@ -1,3 +1,4 @@
+import { defaultCondition } from '../domain/choices'
 import { CanvasTools } from './CanvasTools'
 import { dragType } from './drag'
 import { incomingRoutes, addSideStory } from '../domain/routes'
@@ -136,7 +137,9 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     setCurrent('')
     setMenu(undefined)
   }
-  function modal(type: Popup, id = '') {
+  const conditionPort = useRef<string | undefined>(undefined)
+  function modal(type: Popup, id = '', portId?: string) {
+    conditionPort.current = portId
     setSpace(false)
     setMenu(undefined)
     setError('')
@@ -417,6 +420,8 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         if (variable) q.variables = q.variables.map((item) => (item.id === varId ? v : item))
         else q.variables.push(v)
         const n = q.nodes.find((a) => a.id === selected)
+        const port = n?.ports.find((o) => o.id === conditionPort.current)
+        if (port && n?.kind === 'choice') port.condition = defaultCondition(v)
         if (n && !n.variable && ['condition', 'effect'].includes(n.kind)) n.variable = v.id
       })
     } else if (popup === 'rename' || popup === 'new' || popup === 'copy') {
@@ -750,7 +755,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
               const point = rf.screenToFlowPosition(screen)
               insert(port, screen.x, screen.y, { x: point.x + 75, y: point.y })
             },
-      variable: p.variables.find((v) => v.id === n.variable)?.name,
+      variables: p.variables,
       problem: issues.some((i) => i.id === n.id),
       running: n.id === current,
       more: () => {
@@ -1109,7 +1114,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
                 }}
                 remove={() => remove([selected])}
                 copy={() => copy(picked)}
-                variable={() => modal('var')}
+                variable={(portId) => modal('var', '', portId)}
               />
             </Panel>
           )}
@@ -1315,7 +1320,8 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
                         if (
                           p.nodes.some(
                             (n) =>
-                              n.variable === variable.id && ['condition', 'effect'].includes(n.kind),
+                              (n.variable === variable.id && ['condition', 'effect'].includes(n.kind)) ||
+                              n.ports.some((o) => o.condition?.variable === variable.id),
                           )
                         ) {
                           setError('仍有节点使用该变量，请先更换引用')
