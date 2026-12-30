@@ -1,4 +1,4 @@
-import { choiceState, compare, type ChoiceCondition } from './choices.ts'
+import { choiceState, compare, conditionRules, type ChoiceCondition } from './choices.ts'
 import { distribution, randomPort, timeoutPort } from './branches.ts'
 export const labels = {
   start: '开始',
@@ -190,6 +190,7 @@ export type Issue = { id: string; message: string }
 export function validate(p: Project): Issue[] {
   const issues: Issue[] = []
   const nodes = new Map(p.nodes.map((n) => [n.id, n]))
+  const variables = new Set(p.variables.map((v) => v.id))
   const starts = p.nodes.filter((n) => n.kind === 'start')
   if (starts.length !== 1) issues.push({ id: '', message: '需要且只能有一个开始节点' })
   for (const n of p.nodes) {
@@ -206,12 +207,13 @@ export function validate(p: Project): Issue[] {
     if (n.timeout && !timeoutPort(n)) fail('请选择有效的超时默认选项')
     if (!n.title.trim()) fail('请填写标题')
     if (['story', 'choice', 'end'].includes(n.kind) && !n.text.trim()) fail('请填写内容')
-    if (isLogic(n.kind) && !p.variables.some((v) => v.id === n.variable)) fail('请选择有效变量')
+    if (isLogic(n.kind) && !variables.has(n.variable)) fail('请选择有效变量')
     if (isMulti(n.kind) && n.ports.length < 2) fail('至少需要两个分支')
     for (const port of n.ports) {
       if (
         port.condition &&
-        (n.kind !== 'choice' || !p.variables.some((v) => v.id === port.condition!.variable))
+        (n.kind !== 'choice' ||
+          conditionRules(port.condition).some((rule) => !variables.has(rule.variable)))
       )
         fail('「' + port.label + '」的触发条件缺少有效的项目变量')
       if (!port.label.trim()) fail('请填写选项名称')

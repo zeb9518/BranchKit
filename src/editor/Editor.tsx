@@ -1,4 +1,4 @@
-import { defaultCondition } from '../domain/choices'
+import { conditionRules, defaultCondition } from '../domain/choices'
 import { CanvasTools } from './CanvasTools'
 import { dragType } from './drag'
 import { incomingRoutes, addSideStory } from '../domain/routes'
@@ -1321,7 +1321,13 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
                           p.nodes.some(
                             (n) =>
                               (n.variable === variable.id && ['condition', 'effect'].includes(n.kind)) ||
-                              n.ports.some((o) => o.condition?.variable === variable.id),
+                              n.ports.some(
+                                (o) =>
+                                  o.condition &&
+                                  conditionRules(o.condition).some(
+                                    (rule) => rule.variable === variable.id,
+                                  ),
+                              ),
                           )
                         ) {
                           setError('仍有节点使用该变量，请先更换引用')

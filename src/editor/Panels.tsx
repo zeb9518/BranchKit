@@ -215,13 +215,13 @@ export function Inspector({
                     condition={o.condition}
                     variables={p.variables}
                     createVariable={() => variable(o.id)}
-                    change={(next, editing) =>
+                    change={(next, editingIndex) =>
                       patch(
                         (m) => {
                           if (next) m.ports[i].condition = next
                           else delete m.ports[i].condition
                         },
-                        editing ? o.id + 'condition' : undefined,
+                        editingIndex !== undefined ? o.id + 'condition' + editingIndex : undefined,
                       )
                     }
                   />

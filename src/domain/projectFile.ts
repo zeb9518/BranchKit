@@ -18,13 +18,13 @@ export const variableSchema = z.strictObject({
 export const kindSchema = z.enum(['start', 'story', 'choice', 'end', 'condition', 'effect', 'random'])
 export const probability = z.number().min(0).max(100).multipleOf(0.01).optional()
 export const timeoutSeconds = z.number().int().min(1).max(300)
+const rule = z.strictObject({ variable: id, op: z.enum(operators), value: z.number() })
+const unmet = z.enum(['disable', 'hide'])
 export const choiceCondition = z
-  .strictObject({
-    variable: id,
-    op: z.enum(operators),
-    value: z.number(),
-    unmet: z.enum(['disable', 'hide']),
-  })
+  .union([
+    rule.extend({ unmet }),
+    z.strictObject({ match: z.enum(['all', 'any']), rules: z.array(rule).min(1), unmet }),
+  ])
   .optional()
 const port = z.strictObject({
   id,

@@ -106,7 +106,14 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
                 >
                   {o.condition.unmet === 'hide' ? <EyeOff size={12} /> : <LockKeyhole size={11} />}
                   {n.timeout?.portId !== o.id && (
-                    <span>{conditionLabel(o.condition, data.variables)}</span>
+                    <span>
+                      {'rules' in o.condition && o.condition.rules.length > 1
+                        ? (o.condition.match === 'all' ? '全部' : '任意') +
+                          ' · ' +
+                          o.condition.rules.length +
+                          ' 项'
+                        : conditionLabel(o.condition, data.variables)}
+                    </span>
                   )}
                 </small>
               )}

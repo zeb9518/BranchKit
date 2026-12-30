@@ -1,4 +1,4 @@
-import { choiceState } from '../domain/choices.ts'
+import { choiceState, conditionLabel } from '../domain/choices.ts'
 import { branchLabel } from '../domain/branches.ts'
 import { duration, readingTimer, toScene } from './playback.ts'
 import { initial, type Project, type Step } from '../domain/graph.ts'
@@ -302,7 +302,12 @@ function draw() {
       font(15, 550)
       text(short(label, w - 65), 54, by + 17, '#4b596c')
       font(12)
-      text(short(reason, w - 65), 54, by + 36, '#536176')
+      const condition = choices?.options[row + startOption]?.port.condition
+      const summary =
+        condition && 'rules' in condition && ctx.measureText(reason).width > w - 82
+          ? '需要' + conditionLabel(condition, project.variables)
+          : reason
+      text(short(summary, w - 65), 54, by + 36, '#536176')
       return
     }
     const letter = !!choices && !choices.blocked && !secondary

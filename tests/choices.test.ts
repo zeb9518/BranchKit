@@ -74,3 +74,72 @@ test('全部锁定时停用倒计时，缺失变量、错误节点类型和异�
   choice.kind = 'random'
   assert.throws(() => toFile(p))
 })
+
+test('全部与任意按当前灵力和悟性判断，临界值可选，隐藏、置灰和超时共用判定', () => {
+  const p = demo()
+  const n = p.nodes[1]
+  const [a, b, c] = n.ports
+  const [energy, wisdom] = p.variables
+  const rules = [
+    { variable: energy.id, op: '≥' as const, value: 60 },
+    { variable: wisdom.id, op: '≥' as const, value: 10 },
+  ]
+  a.condition = { match: 'all', rules, unmet: 'disable' }
+  b.condition = { match: 'any', rules, unmet: 'hide' }
+  n.timeout = { seconds: 5, portId: a.id }
+  const before = advance(p, initial(p))
+  for (const [power, insight] of [
+    [59, 9],
+    [60, 9],
+    [59, 10],
+    [60, 10],
+    [61, 11],
+  ]) {
+    const s = { ...before, values: { [energy.id]: power, [wisdom.id]: insight } }
+    const all = power >= 60 && insight >= 10
+    const any = power >= 60 || insight >= 10
+    const state = choiceState(n, s.values, p.variables)
+    assert.equal(state.options.length, any ? 3 : 2)
+    assert.equal(!!state.options[0].reason, !all)
+    if (all) assert.equal(advance(p, s, a.id).id, a.to)
+    else assert.throws(() => advance(p, s, a.id))
+    if (any) assert.equal(advance(p, s, b.id).id, b.to)
+    else assert.throws(() => advance(p, s, b.id))
+    assert.equal(advance(p, s, null).id, all ? a.to : any ? b.to : c.to)
+  }
+  assert.deepEqual(parseFile(toFile(playable(p))), p)
+  assert.match(script(p), /灵力 ≥ 60 且 悟性 ≥ 10，不满足时置灰/)
+  assert.match(script(p), /灵力 ≥ 60 或 悟性 ≥ 10，不满足时隐藏/)
+})
+
+test('组合条件支持同一属性的区间，拒绝缺失变量、空规则与无效组合', () => {
+  const p = demo()
+  const port = p.nodes[1].ports[0]
+  const variable = p.variables[0].id
+  port.condition = {
+    match: 'all',
+    unmet: 'hide',
+    rules: [
+      { variable, op: '≥', value: 50 },
+      { variable, op: '<', value: 55 },
+      { variable: p.variables[1].id, op: '≠', value: 0 },
+    ],
+  }
+  const s = advance(p, initial(p))
+  assert.equal(advance(p, s, port.id).id, port.to)
+  s.values[variable] = 55
+  assert.throws(() => advance(p, s, port.id))
+  const file = toFile(p)
+  for (const patch of [
+    { rules: [] },
+    { match: 'none' },
+    { rules: [{ variable, op: '==', value: 10 }] },
+  ]) {
+    const malformed = structuredClone(file)
+    Object.assign(malformed.project.nodes[1].ports[0].condition!, patch)
+    assert.throws(() => parseFile(malformed))
+  }
+  port.condition.rules[2].variable = 'missing'
+  assert.match(validate(p)[0].message, /触发条件/)
+  assert.throws(() => playable(p))
+})

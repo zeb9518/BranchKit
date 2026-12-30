@@ -302,3 +302,91 @@ test('没有变量时从选项直接创建变量并绑定', async ({ page }) => 
   await expect(second.getByLabel('触发数值')).toHaveValue('15')
   await expect(page.locator('.option-condition')).toHaveCount(1)
 })
+
+test('选项从单条件扩展为全部或任意，保留数值、删除引用保护和单条兼容', async ({ page }) => {
+  const p = demo()
+  p.variables[0].value = 60
+  p.nodes[1].ports[0].condition = { variable: p.variables[0].id, op: '≥', value: 60, unmet: 'disable' }
+  await open(page, p)
+  const row = page.locator('.port-config').first()
+  const gate = page.locator('.branch-gate')
+  await page.locator('.card.choice').click()
+  await row.getByText('添加条件').click()
+  await expect(row.getByText('满足全部')).toHaveAttribute('aria-pressed', 'true')
+  await expect(row.getByLabel('项目变量').last()).toContainText('悟性')
+  await row.getByLabel('触发数值').last().fill('10')
+  await expect(gate).toHaveAttribute('title', /灵力 ≥ 60 且 悟性 ≥ 10/)
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await expect(page.locator('.answer').first()).toBeDisabled()
+  await expect(page.locator('.answer').first()).toContainText('悟性 ≥ 10（当前 8）')
+  await button(page, '关闭').click()
+  await page.locator('.card.choice').click()
+  await row.getByText('满足任意').click()
+  await row.getByText('隐藏').click()
+  await page.reload()
+  await expect(gate).toHaveAttribute('title', /灵力 ≥ 60 或 悟性 ≥ 10.*隐藏/)
+  await page.locator('.var').filter({ hasText: '悟性' }).click()
+  await page.getByTitle('删除变量').click()
+  await expect(page.getByRole('alert')).toContainText('仍有节点使用')
+  await button(page, '取消').click()
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await button(page, '出示引荐信').click()
+  await expect(page.locator('.type-label')).toContainText('故人引荐')
+  await button(page, '关闭').click()
+  await page.locator('.card.choice').click()
+  await row.getByLabel('移除条件 1').click()
+  await expect(row.getByLabel('触发数值')).toHaveValue('10')
+  await expect(row.getByText('满足任意')).toHaveCount(0)
+  await expect(gate).toHaveAttribute('title', /悟性 ≥ 10.*隐藏/)
+  await row.getByLabel('移除条件').click()
+  await expect(gate).toHaveCount(0)
+})
+
+mcpTest('MCP 与 HTML 导出按组合条件筛选选项，限时默认项未解锁时切换路线', async ({ page, call }) => {
+  const rules = [
+    { variable: 'power', op: '≥', value: 60 },
+    { variable: 'wisdom', op: '≥', value: 10 },
+  ]
+  const { projectId } = await call('create', {
+    name: '试炼',
+    variables: [
+      { id: 'power', name: '灵力', value: 50 },
+      { id: 'wisdom', name: '悟性', value: 10 },
+    ],
+    nodes: [
+      { id: 's', kind: 'start', title: '开始', ports: [{ to: 'q' }] },
+      {
+        id: 'q',
+        kind: 'choice',
+        title: '山门',
+        text: '选择路线',
+        timeout: { seconds: 2, defaultOption: 1 },
+        ports: [
+          { to: 'a', label: '登顶', condition: { match: 'all', rules, unmet: 'hide' } },
+          { to: 'a', label: '破阵', condition: { match: 'all', rules, unmet: 'disable' } },
+          { to: 'b', label: '寻道', condition: { match: 'any', rules, unmet: 'hide' } },
+        ],
+      },
+      { id: 'a', kind: 'end', title: '入山' },
+      { id: 'b', kind: 'end', title: '云游' },
+    ],
+  })
+  const waiting = await call('play', { projectId })
+  expect(waiting.options).toEqual(['破阵', '寻道'])
+  expect(waiting.disabledOptions[0].reason).toMatch(/灵力 ≥ 60.*且 悟性 ≥ 10/)
+  expect(waiting.timeout.defaultOption).toBe(2)
+  expect((await call('play', { projectId, choices: [0] })).trace.at(-1).id).toBe('b')
+  const { path } = await call('export', { projectId, format: 'html' })
+  await page.clock.install()
+  await page.goto(pathToFileURL(path).href)
+  const canvas = page.locator('canvas')
+  await expect(canvas).toHaveAttribute(
+    'aria-label',
+    /超时选择 寻道.*破阵（不可选）.*灵力 ≥ 60.*且 悟性 ≥ 10/,
+  )
+  await expect(canvas).not.toHaveAttribute('aria-label', /登顶/)
+  await page.clock.fastForward(2100)
+  await expect(canvas).toHaveAttribute('aria-label', /云游/)
+})
