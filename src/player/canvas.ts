@@ -1,3 +1,4 @@
+import { branchLabel, timeoutPort } from '../domain/branches.ts'
 import { duration, readingTimer, toScene } from './playback.ts'
 import { initial, type Project, type Step } from '../domain/graph.ts'
 
@@ -44,7 +45,7 @@ let state: Step = initial(project),
 let hits: { x: number; y: number; w: number; h: number; run: () => void }[] = []
 let error = false
 const timer = readingTimer()
-function progress(choice?: string) {
+function progress(choice?: string | null) {
   try {
     const route = toScene(project, state, choice)
     state = route[route.length - 1]
@@ -212,17 +213,24 @@ function draw() {
     Math.min(page, chunks - 1) * capacity,
     (Math.min(page, chunks - 1) + 1) * capacity,
   )
-  const seconds = error ? 0 : duration(n, content.join(''))
-  if (seconds && onLast) options[0].label = '跳过等待 · ' + seconds + ' 秒'
-  timer.update(state.id + ':' + page, seconds, !visible || document.hidden, () => {
-    if (!onLast) page++
-    else {
-      previous = ''
-      page = 0
-      progress()
-    }
-    draw()
-  })
+  const timedChoice = !error && n.timeout
+  const seconds = error ? 0 : (n.timeout?.seconds ?? duration(n, content.join('')))
+  if (seconds && onLast && !timedChoice) options[0].label = '跳过等待 · ' + seconds + ' 秒'
+  const remaining = timer.update(
+    timedChoice ? n.id : state.id + ':' + page,
+    seconds,
+    !visible || document.hidden || (!!timedChoice && !onLast),
+    () => {
+      if (!onLast) page++
+      else {
+        previous = timedChoice ? '超时 · ' + timeoutPort(n)?.label : ''
+        page = 0
+        progress(timedChoice ? null : undefined)
+      }
+      draw()
+    },
+    timedChoice ? draw : undefined,
+  )
   const bubbleH = content.length * lineHeight + 38
   const available = Math.max(2, Math.floor((h - 180 - bubbleH) / 64))
   const slots = options.length <= available ? available : available - 1
@@ -240,7 +248,18 @@ function draw() {
   font(21, 650)
   text(short(project.name, w), 1, 15, '#fffbf4')
   font(13, 500)
-  text(short(n.stage || project.genre || '互动故事', w), 2, 44, '#d6e1f2')
+  if (timedChoice && onLast) {
+    const clock = remaining + ' 秒'
+    const clockWidth = ctx.measureText(clock).width + 22
+    pill(0, 31, clockWidth, 26, 13, remaining <= 3 ? '#ffd3cb' : '#fae2bb')
+    text(clock, 11, 44, remaining <= 3 ? '#9c2c25' : '#503819')
+    text(
+      short('超时选择「' + timeoutPort(n)?.label + '」', w - clockWidth - 10),
+      clockWidth + 10,
+      44,
+      '#fff6e2',
+    )
+  } else text(short(n.stage || project.genre || '互动故事', w), 2, 44, '#d6e1f2')
   if (previous && y > 114) {
     font(14)
     const message = short(previous, w - 46),
@@ -279,7 +298,7 @@ function draw() {
     if (letter) {
       pill(13, by + 12, 29, 29, 10, '#e1e7f0')
       font(13, 650)
-      text(String.fromCharCode(65 + ((row + startOption) % 26)), 23, by + 27, '#475b79')
+      text(branchLabel(row + startOption), 23, by + 27, '#475b79')
     }
     font(16, 550)
     const labelText = short(label, w - (letter ? 85 : 55))
@@ -300,7 +319,15 @@ function draw() {
   )
   if (!onLast || more) button(buttons.length, onLast ? '更多选项' : '下一页', () => page++, true)
   else if (startOption > 0) button(buttons.length, '返回首组选项', () => (page = chunks - 1), true)
-  canvas.setAttribute?.('aria-label', [heading, ...content, ...buttons.map((b) => b.label)].join(' · '))
+  canvas.setAttribute?.(
+    'aria-label',
+    [
+      heading,
+      ...(timedChoice && onLast ? [remaining + ' 秒 · 超时选择 ' + timeoutPort(n)?.label] : []),
+      ...content,
+      ...buttons.map((b) => b.label),
+    ].join(' · '),
+  )
 }
 canvas.addEventListener('pointerup', (e) => {
   if (!visible || e.button > 0) return

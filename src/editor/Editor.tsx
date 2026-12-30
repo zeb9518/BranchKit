@@ -30,8 +30,6 @@ import {
   Copy,
 } from 'lucide-react'
 import {
-  type Kind,
-  labels,
   demo,
   block,
   width,
@@ -50,7 +48,8 @@ import { Commands, type Command } from './Commands'
 import { snapNode, type Sizes, type Guide } from './alignment'
 import { useStudio } from '../workspace/store'
 import { freeName } from '../domain/projectFile'
-import { Badge, kinds } from '../shared/NodeBadge'
+import { Badge, kinds, presetLabels as labels, type NodePreset } from '../shared/NodeBadge'
+import { defaultTimeout } from '../domain/branches'
 import { Mark, Card, Link, type CardNode } from './Cards'
 import { Player } from '../player/Player'
 import { Panel, Inspector, Checks } from './Panels'
@@ -290,7 +289,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     })
     setMenu(undefined)
   }
-  function add(kind: Kind, point?: Point, portId?: string, pull = false) {
+  function add(preset: NodePreset, point?: Point, portId?: string, pull = false) {
     if (playing) return
     const r = canvas.current!.getBoundingClientRect()
     const pos =
@@ -299,12 +298,17 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         x: r.left + r.width * 0.44,
         y: r.top + r.height / 2,
       })
+    const kind = preset === 'timedChoice' ? 'choice' : preset
     const n = block(
       kind,
       pos.x - width(kind) / 2,
       pos.y - 45,
       ['effect', 'condition'].includes(kind) ? p.variables[0]?.id : undefined,
     )
+    if (preset === 'timedChoice') {
+      n.title = labels.timedChoice
+      n.timeout = defaultTimeout(n)
+    }
     if (kind === 'random') n.ports.forEach((o, i) => (o.label = '分支 ' + (i + 1)))
     edit((q) => {
       if (portId)
@@ -377,7 +381,12 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     next.title += ' 副本'
     next.position.x += 35
     next.position.y += 155
-    next.ports = next.ports.map((o) => ({ id: uid(), label: o.label }))
+    for (const port of next.ports) {
+      const id = uid()
+      if (next.timeout?.portId === port.id) next.timeout.portId = id
+      port.id = id
+      delete port.to
+    }
     edit((q) => q.nodes.push(next))
     select(next.id)
   }
@@ -887,7 +896,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
               addNote(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
               return
             }
-            const k = e.dataTransfer.getData(dragType) as Kind
+            const k = e.dataTransfer.getData(dragType) as NodePreset
             if (!kinds.includes(k) || k === 'start') return
             const line = (e.target as Element).closest('[data-edge],.react-flow__edge')
             const port = line?.getAttribute('data-edge') || line?.getAttribute('data-id') || undefined

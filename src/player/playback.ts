@@ -23,7 +23,7 @@ export function isScene(n: Block) {
 }
 
 // Keep every transition for debugging, including automatic conditions and skipped events.
-export function toScene(project: Project, current: Step, choice?: string, draw = Math.random) {
+export function toScene(project: Project, current: Step, choice?: string | null, draw = Math.random) {
   const steps: Step[] = []
   for (let i = 0; i < project.nodes.length; i++) {
     current = advance(project, current, i === 0 ? choice : undefined, draw)
@@ -35,40 +35,66 @@ export function toScene(project: Project, current: Step, choice?: string, draw =
   throw Error('流程存在循环')
 }
 
-// A redraw (resize, new image, safe area) must not restart the reading timer.
+// The deadline belongs to the scene, independent of redraws and option pagination.
 export function readingTimer() {
   let key = '',
-    started = 0,
     remaining = 0,
-    handle: number | undefined
+    deadline = 0
+  let handle: number | undefined, ticker: number | undefined
   let advancePage: () => void
-  function clear() {
-    window.clearTimeout(handle)
-    handle = undefined
+  let onTick: ((seconds: number) => void) | undefined
+  function left() {
+    return handle === undefined ? remaining : Math.max(0, deadline - performance.now())
   }
-  function update(id: string, seconds: number, paused: boolean, next: () => void) {
+  function cancel() {
+    window.clearTimeout(handle)
+    window.clearTimeout(ticker)
+    handle = ticker = undefined
+  }
+  function scheduleTick() {
+    const ms = left()
+    if (!onTick || ms <= 1000 || handle === undefined) return
+    ticker = window.setTimeout(
+      () => {
+        scheduleTick()
+        onTick?.(Math.ceil(left() / 1000))
+      },
+      Math.ceil(ms % 1000 || 1000),
+    )
+  }
+  function update(
+    id: string,
+    seconds: number,
+    paused: boolean,
+    next: () => void,
+    refresh?: (seconds: number) => void,
+  ) {
     advancePage = next
+    onTick = refresh
     if (id !== key || !seconds) {
-      clear()
+      cancel()
       key = id
       remaining = seconds * 1000
     }
     if (paused && handle !== undefined) {
-      remaining = Math.max(0, remaining - (performance.now() - started))
-      clear()
+      remaining = left()
+      cancel()
     }
-    if (!seconds || paused || handle !== undefined) return
-    started = performance.now()
-    handle = window.setTimeout(() => {
-      clear()
-      key = ''
-      advancePage()
-    }, remaining)
+    if (seconds && !paused && handle === undefined) {
+      deadline = performance.now() + remaining
+      handle = window.setTimeout(() => {
+        cancel()
+        key = ''
+        advancePage()
+      }, remaining)
+      scheduleTick()
+    }
+    return Math.ceil(left() / 1000)
   }
   return {
     update,
     clear: () => {
-      clear()
+      cancel()
       key = ''
     },
   }

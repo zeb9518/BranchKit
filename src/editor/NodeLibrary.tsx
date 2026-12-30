@@ -10,9 +10,9 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import { labels, type Kind, type Project } from '../domain/graph'
+import type { Project } from '../domain/graph'
 import { Icon } from '../shared/Icon'
-import { Badge, kinds } from '../shared/NodeBadge'
+import { Badge, kinds, presetLabels as labels, type NodePreset } from '../shared/NodeBadge'
 export function NodeLibrary({
   p,
   playing,
@@ -25,13 +25,13 @@ export function NodeLibrary({
   p: Project
   playing: boolean
   search: RefObject<HTMLInputElement | null>
-  add: (k: Kind) => void
+  add: (k: NodePreset) => void
   collapse: () => void
   variable: (id?: string) => void
   help: () => void
 }) {
   const [filter, setFilter] = useState('')
-  const bank = (title: string, list: Kind[]) => {
+  const bank = (title: string, list: NodePreset[]) => {
     const rows = list.filter((k) => labels[k].includes(filter.trim()))
     return (
       rows.length > 0 && (
@@ -83,7 +83,7 @@ export function NodeLibrary({
         )}
       </div>
       <div className="scroll">
-        {bank('基础节点', ['start', 'story', 'choice', 'end'])}
+        {bank('基础节点', ['start', 'story', 'choice', 'timedChoice', 'end'])}
         {bank('逻辑节点', ['condition', 'effect', 'random'])}
         {!kinds.some((k) => labels[k].includes(filter.trim())) && <p>没有匹配的节点</p>}
         <section className="variables">

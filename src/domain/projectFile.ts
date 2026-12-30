@@ -15,7 +15,9 @@ export const variableSchema = z.strictObject({
   value: z.number(),
 })
 export const kindSchema = z.enum(['start', 'story', 'choice', 'end', 'condition', 'effect', 'random'])
-const port = z.strictObject({ id, label: z.string(), to: id.optional() })
+export const probability = z.number().min(0).max(100).multipleOf(0.01).optional()
+export const timeoutSeconds = z.number().int().min(1).max(300)
+const port = z.strictObject({ id, label: z.string(), to: id.optional(), probability })
 export const extras = {
   timing: z
     .union([
@@ -35,6 +37,7 @@ const node = z.strictObject({
   id,
   kind: kindSchema,
   ...extras,
+  timeout: z.strictObject({ seconds: timeoutSeconds, portId: id }).optional(),
   position: point,
   title: z.string(),
   text: z.string(),
@@ -74,6 +77,10 @@ export const projectSchema = z
       fail('变量重复')
     if (p.nodes.filter((n) => n.kind === 'start').length !== 1) fail('需要一个开始节点')
     for (const n of p.nodes) {
+      if (n.timeout && (n.kind !== 'choice' || !n.ports.some((o) => o.id === n.timeout!.portId)))
+        fail('限时选择需要有效的默认选项')
+      if (n.kind !== 'random' && n.ports.some((o) => o.probability !== undefined))
+        fail('仅随机分支可以设置概率')
       if (n.timing && n.kind !== 'story') fail('仅剧情节点支持推进设置')
       if (n.risk && (n.kind === 'start' || n.kind === 'end')) fail('开始和结束节点不支持提前结局')
       const total = n.ports.length

@@ -1,3 +1,4 @@
+import { distribution, randomPort, timeoutPort } from './branches.ts'
 export const labels = {
   start: '开始',
   story: '剧情',
@@ -9,7 +10,7 @@ export const labels = {
 }
 export type Kind = keyof typeof labels
 export type Point = { x: number; y: number }
-export type Port = { id: string; label: string; to?: string }
+export type Port = { id: string; label: string; to?: string; probability?: number }
 export type Block = {
   id: string
   kind: Kind
@@ -17,6 +18,7 @@ export type Block = {
   title: string
   text: string
   stage?: string
+  timeout?: { seconds: number; portId: string }
   timing?: { mode: 'manual' | 'skip' | 'auto' } | { mode: 'timed'; seconds: number }
   speaker?: string
   visual?: string
@@ -190,6 +192,11 @@ export function validate(p: Project): Issue[] {
         fail('提前结局概率需大于 0 且不超过 100%')
       if (nodes.get(n.risk.to)?.kind !== 'end') fail('提前结局必须连接到结束节点')
     }
+    if (n.kind === 'random') {
+      const { error } = distribution(n.ports)
+      if (error) fail(error)
+    }
+    if (n.timeout && !timeoutPort(n)) fail('请选择有效的超时默认选项')
     if (!n.title.trim()) fail('请填写标题')
     if (['story', 'choice', 'end'].includes(n.kind) && !n.text.trim()) fail('请填写内容')
     if (isLogic(n.kind) && !p.variables.some((v) => v.id === n.variable)) fail('请选择有效变量')
@@ -229,7 +236,7 @@ export function initial(p: Project): Step {
     note: '',
   }
 }
-export function advance(p: Project, s: Step, choice?: string, draw = Math.random): Step {
+export function advance(p: Project, s: Step, choice?: string | null, draw = Math.random): Step {
   const n = p.nodes.find((n) => n.id === s.id)!
   const values = { ...s.values }
   let port = n.ports[0],
@@ -238,9 +245,16 @@ export function advance(p: Project, s: Step, choice?: string, draw = Math.random
     x = values[key],
     v = n.value
   const name = p.variables.find((item) => item.id === key)?.name
-  if (n.kind === 'choice') port = n.ports.find((o) => o.id === choice)!
-  if (n.kind === 'random') port = n.ports[Math.floor(draw() * n.ports.length)]
-  if (isMulti(n.kind)) note = port?.label
+  if (n.kind === 'choice') {
+    const selected = choice === null ? timeoutPort(n) : n.ports.find((o) => o.id === choice)
+    if (!selected) throw Error('没有可用的选项')
+    port = selected
+    note = (choice === null ? '超时 · ' : '') + port.label
+  }
+  if (n.kind === 'random') {
+    port = randomPort(n.ports, draw())
+    note = port.label
+  }
   if (n.kind === 'condition') {
     const yes = (
       {
@@ -314,6 +328,7 @@ export function layout(p: Project) {
 export function destination(p: Project, handle: string) {
   const branch = p.nodes.find((n) => 'new:' + n.id === handle && isMulti(n.kind))
   if (!branch) return p.nodes.flatMap((n) => n.ports).find((o) => o.id === handle)
+  if (branch.ports.length >= 256) return
   const label = (branch.kind === 'choice' ? '选项 ' : '分支 ') + (branch.ports.length + 1)
   const port: Port = { id: uid(), label }
   branch.ports.push(port)

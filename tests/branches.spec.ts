@@ -1,0 +1,164 @@
+import { pathToFileURL } from 'node:url'
+import { test, expect, type Page } from '@playwright/test'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { demo, type Project } from '../src/domain/graph'
+import { toFile } from '../src/domain/projectFile'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+async function open(page: Page, p: Project) {
+  await page.goto('/')
+  await button(page, '全部项目').click()
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'branches.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(toFile(p))),
+  })
+  await expect(page.locator('.project-btn')).toHaveText('青云问道 (2)')
+}
+
+test('随机分支可以设置百分比，自动补足、校验、均分与刷新持久化', async ({ page }) => {
+  const p = demo()
+  p.nodes[1].kind = 'random'
+  await open(page, p)
+  const branch = page.locator('.card.random')
+  await branch.click()
+  await page.getByLabel('分支 1 概率').fill('70')
+  await expect(branch.locator('.branch-info')).toHaveText(['70%', '15%', '15%'])
+  await page.getByLabel('分支 2 概率').fill('35')
+  await expect(page.getByRole('alert')).toContainText('减少 5%')
+  await button(page, '校验').click()
+  await expect(page.locator('.issue')).toContainText('超过 100%')
+  await button(page, '关闭').click()
+  await branch.click()
+  await button(page, '恢复均分').click()
+  await expect(branch.locator('.branch-info')).toHaveText(['33.33%', '33.33%', '33.33%'])
+  await page.getByLabel('分支 3 概率').fill('100')
+  await page.reload()
+  await expect(branch.locator('.branch-info')).toHaveText(['0%', '0%', '100%'])
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await expect(page.locator('.timeline')).toContainText('潜心修炼')
+  await expect(page.locator('.type-label')).toContainText('散修之路')
+})
+
+test('限时选择可指定默认项，暂停后按剩余秒数继续，玩家主动选择取消超时', async ({ page }) => {
+  await page.clock.install()
+  await page.goto('/')
+  await page.locator('.card.choice').click()
+  await page.getByRole('switch', { name: '限时选择' }).click()
+  await page.getByLabel('时限（秒）').fill('6')
+  await button(page, '超时默认选项').click()
+  await page.getByRole('option', { name: /独自下山修行/ }).click()
+  await page.reload()
+  await expect(page.locator('.card.choice .branch-info')).toHaveText('6s 默认')
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  await expect(page.locator('.choice-countdown')).toContainText('独自下山修行')
+  await page.clock.fastForward(2300)
+  await expect(page.getByRole('timer')).toHaveText('4 秒')
+  await button(page, '暂停计时').click()
+  await page.clock.fastForward(20000)
+  await expect(page.getByRole('timer')).toHaveText('4 秒')
+  await button(page, '继续计时').click()
+  await page.clock.fastForward(4000)
+  await expect(page.locator('.timeline')).toContainText('超时 · 独自下山修行')
+  await expect(page.locator('.value').first()).toContainText('60')
+  await button(page, '重新开始').click()
+  await button(page, '开始试玩').click()
+  await button(page, '出示引荐信').click()
+  await page.clock.fastForward(12000)
+  await expect(page.locator('.type-label')).toContainText('拜入仙门')
+  await expect(page.locator('.timeline')).not.toContainText('超时')
+})
+
+test('手机预览长问题显示选项才计时，切换设备不重置，超时执行指定出口', async ({ page }) => {
+  await page.clock.install()
+  const p = demo(),
+    n = p.nodes[1]
+  n.timeout = { seconds: 6, portId: n.ports[2].id }
+  n.text = '这是一个需要翻页的问题。'.repeat(28)
+  await open(page, p)
+  await button(page, '手机预览').click()
+  const canvas = page.frameLocator('iframe').locator('canvas')
+  await expect(canvas).toHaveAttribute('aria-label', /翻页/)
+  await page.clock.fastForward(12000)
+  await expect(canvas).not.toHaveAttribute('aria-label', /超时选择/)
+  for (let i = 0; i < 6; i++) {
+    if ((await canvas.getAttribute('aria-label'))?.includes('超时选择')) break
+    await canvas.dispatchEvent('pointerup', { clientX: 196, clientY: 767, button: 0 })
+  }
+  await expect(canvas).toHaveAttribute('aria-label', /6 秒 · 超时选择 独自下山修行/)
+  await page.clock.fastForward(2100)
+  await expect(canvas).toHaveAttribute('aria-label', /4 秒/)
+  await button(page, 'Android').click()
+  await expect(canvas).toHaveAttribute('width', '360')
+  await page.clock.fastForward(4200)
+  await expect(canvas).toHaveAttribute('aria-label', /散修之路/)
+})
+
+test('节点库可直接添加限时选择，关闭计时后保留选项', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('.library-item').filter({ hasText: '限时选择' }).click()
+  const toggle = page.getByRole('switch', { name: '限时选择' })
+  await expect(toggle).toBeChecked()
+  await expect(page.getByLabel('时限（秒）')).toHaveValue('10')
+  await expect(button(page, '超时默认选项')).toContainText('A · 选项 1')
+  await toggle.click()
+  await expect(page.getByLabel('时限（秒）')).toHaveCount(0)
+  await expect(page.getByLabel('节点名称')).toHaveValue('选项分支')
+  await page.getByLabel('节点名称').fill('逃离山门')
+  await toggle.click()
+  await expect(page.getByLabel('节点名称')).toHaveValue('逃离山门')
+  await expect(page.getByLabel('选项 1', { exact: true })).toHaveValue('选项 1')
+})
+
+test('MCP 回放两条路线，导出 HTML 后超时仍按配置抽取分支', async ({ page }, testInfo) => {
+  const client = new Client({ name: 'branch-test', version: '1' })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--experimental-strip-types', 'server/mcp.ts'],
+    env: { BRANCHKIT_HOME: testInfo.outputPath('mcp') },
+  })
+  await client.connect(transport)
+  try {
+    async function call(name: string, args: Record<string, unknown>) {
+      const result = await client.callTool({ name: 'branchkit_' + name, arguments: args })
+      const text = (result.content as { text: string }[])[0].text
+      expect(result.isError, text).toBeFalsy()
+      return JSON.parse(text)
+    }
+    const { projectId } = await call('create', {
+      name: '倒计时',
+      nodes: [
+        { kind: 'start', id: 's', title: '开始', ports: [{ to: 'q' }] },
+        {
+          kind: 'choice',
+          id: 'q',
+          title: '选择',
+          text: '出发吗',
+          timeout: { seconds: 3, defaultOption: 2 },
+          ports: [{ to: 'a' }, { to: 'r' }],
+        },
+        { kind: 'random', id: 'r', title: '机遇', ports: [{ to: 'a', probability: 12.5 }, { to: 'b' }] },
+        { kind: 'end', id: 'a', title: '出发' },
+        { kind: 'end', id: 'b', title: '留守' },
+      ],
+    })
+    expect((await call('play', { projectId })).timeout).toEqual({ seconds: 3, defaultOption: 2 })
+    expect((await call('play', { projectId, choices: [0], draws: [0.125] })).trace.at(-1).id).toBe('b')
+    expect((await call('play', { projectId, choices: [0], draws: [0.12] })).trace.at(-1).id).toBe('a')
+    const { path } = await call('export', { projectId, format: 'html' })
+    await page.clock.install()
+    await page.addInitScript(() => {
+      Math.random = () => 0.25
+    })
+    await page.goto(pathToFileURL(path).href)
+    const canvas = page.locator('canvas')
+    await expect(canvas).toHaveAttribute('aria-label', /3 秒 · 超时选择 选项 2/)
+    await page.clock.fastForward(3100)
+    await expect(canvas).toHaveAttribute('aria-label', /留守/)
+  } finally {
+    await client.close()
+  }
+})

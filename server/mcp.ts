@@ -19,6 +19,8 @@ import {
   extras,
   id,
   kindSchema,
+  probability,
+  timeoutSeconds,
   variableSchema,
   parseFile,
   toFile,
@@ -75,11 +77,14 @@ const scene = z.strictObject({
   title: z.string(),
   text: z.string().optional(),
   ...extras,
+  timeout: z
+    .strictObject({ seconds: timeoutSeconds, defaultOption: z.number().int().positive() })
+    .optional(),
   variable: id.optional(),
   op: z.string().optional(),
   value: z.number().optional(),
   ports: z
-    .array(z.strictObject({ label: z.string().optional(), to: id }))
+    .array(z.strictObject({ label: z.string().optional(), to: id, probability }))
     .max(256)
     .optional(),
 })
@@ -87,7 +92,7 @@ server.registerTool(
   'branchkit_create',
   {
     description:
-      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，choice/random 至少两个，end 零个。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。story 的 timing.mode 可选 auto（默认按字数）、timed（timing.seconds 为 0.5–300 秒）、manual、skip。多条支线可指向同一个后续节点汇合。',
+      '创建独立项目并自动布局。省略 nodes 创建空白项目。否则须有唯一 start。start/story/effect 一个出口，condition 按满足、不满足排序，choice/random 至少两个，end 零个。story/choice/end 需要 text。stage 为分区名，risk.chance 为提前结局百分数，risk.to 指向 end。variable 使用变量 ID。story 的 timing.mode 可选 auto（默认按字数）、timed（timing.seconds 为 0.5–300 秒）、manual、skip。random 的 ports[].probability 为 0–100 的百分比，保留两位小数，省略则均分剩余概率。choice 可用 timeout.seconds（1–300 整秒）和 timeout.defaultOption（从 1 起的选项序号）。多条支线可指向同一个后续节点汇合。',
     inputSchema: {
       name: z.string().trim().min(1).max(32),
       genre: z.string().max(16).default(''),
@@ -99,17 +104,20 @@ server.registerTool(
     const p = blank(name, genre)
     p.variables = variables
     if (nodes)
-      p.nodes = nodes.map(({ ports, ...data }) => {
+      p.nodes = nodes.map(({ ports, timeout, ...data }) => {
         const base = block(data.kind, 0, 0)
-        return {
-          ...base,
-          ...data,
-          ports: (ports ?? []).map((o, i) => ({
-            id: uid(),
-            label: o.label ?? base.ports[i]?.label ?? '分支 ' + (i + 1),
-            to: o.to,
-          })),
+        const outlets = (ports ?? []).map((o, i) => ({
+          ...o,
+          id: uid(),
+          label: o.label ?? base.ports[i]?.label ?? '分支 ' + (i + 1),
+        }))
+        const node = { ...base, ...data, ports: outlets }
+        if (timeout) {
+          const target = outlets[timeout.defaultOption - 1]
+          if (!target || data.kind !== 'choice') throw Error('限时选择需要有效的默认选项')
+          node.timeout = { seconds: timeout.seconds, portId: target.id }
         }
+        return node
       })
     const checked = playable(p)
     layout(checked)
@@ -128,10 +136,10 @@ server.registerTool(
   'branchkit_play',
   {
     description:
-      '按选项序号（从 1 开始）执行剧情，遇到未提供的选择时暂停。draws 为每次随机或提前结局判定的 [0,1) 样本。',
+      '按选项序号（从 1 开始）执行剧情，0 模拟限时选择超时，遇到未提供的选择时暂停。draws 为每次随机或提前结局判定的 [0,1) 样本。',
     inputSchema: {
       ...projectId,
-      choices: z.array(z.number().int().positive()).default([]),
+      choices: z.array(z.number().int().nonnegative()).default([]),
       draws: z.array(z.number().min(0).lt(1)).default([]),
     },
   },
@@ -148,8 +156,13 @@ server.registerTool(
           values: step.values,
           text: n.text,
           options: n.ports.map((o) => o.label),
+          timeout: n.timeout && {
+            seconds: n.timeout.seconds,
+            defaultOption: n.ports.findIndex((o) => o.id === n.timeout!.portId) + 1,
+          },
         })
-      const choice = n.kind === 'choice' ? n.ports[choices.shift()! - 1]?.id : undefined
+      const pick = n.kind === 'choice' ? choices.shift() : undefined
+      const choice = pick === undefined ? undefined : pick === 0 ? null : n.ports[pick - 1]?.id
       step = advance(p, step, choice, () => draws.shift() ?? Math.random())
     }
     throw Error('超过最大步数')

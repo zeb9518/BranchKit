@@ -1,3 +1,5 @@
+import { branchLabel, distribution, removePort } from '../domain/branches'
+import { ChoiceTimeout, ProbabilitySummary, ProbabilityField } from './BranchSettings'
 import { Select } from '../shared/Select'
 import { StoryTiming } from './StoryTiming'
 import {
@@ -66,6 +68,7 @@ export function Inspector({
   addSide: (port: string) => void
   incoming?: string[]
 }) {
+  const chances = n.kind === 'random' ? distribution(n.ports) : undefined
   const edit = useStudio((s) => s.edit)
   function patch(fn: (node: Block) => void, key?: string) {
     edit((q) => fn(q.nodes.find((m) => m.id === n.id)!), key && n.id + key)
@@ -73,8 +76,8 @@ export function Inspector({
   return (
     <>
       <div className="type-label">
-        <Badge kind={n.kind} />
-        {labels[n.kind]}
+        <Badge kind={n.timeout ? 'timedChoice' : n.kind} />
+        {n.timeout ? '限时选择' : labels[n.kind]}
       </div>
       {incoming && incoming.length > 1 && (
         <details className="join-details">
@@ -106,6 +109,7 @@ export function Inspector({
           />
         </label>
       )}
+      {n.kind === 'choice' && <ChoiceTimeout node={n} patch={patch} />}
       {n.kind === 'story' && <StoryTiming node={n} patch={patch} />}
       {isLogic(n.kind) && (
         <>
@@ -168,23 +172,37 @@ export function Inspector({
         <div className="port-list">
           <div className="section-title">
             {isMulti(n.kind) ? '分支选项' : '连接到'}
-            {n.kind === 'random' && <small>每支 {Number((100 / n.ports.length).toFixed(1))}%</small>}
+            {chances && <small>分支概率</small>}
           </div>
+          {chances && (
+            <ProbabilitySummary
+              chances={chances}
+              reset={() => patch((m) => m.ports.forEach((o) => delete o.probability))}
+            />
+          )}
           {n.ports.map((o, i) => (
             <div className="port-config" key={o.id}>
               {isMulti(n.kind) ? (
                 <div className="row">
-                  <b>{String.fromCharCode(65 + i)}</b>
+                  <b>{branchLabel(i)}</b>
                   <input
                     aria-label={'选项 ' + (i + 1)}
                     value={o.label}
                     onChange={(e) => patch((m) => (m.ports[i].label = e.target.value), o.id)}
                   />
+                  {chances && (
+                    <ProbabilityField
+                      index={i}
+                      node={n}
+                      percent={chances.percentages[i]}
+                      patch={patch}
+                    />
+                  )}
                   <button
                     title="删除选项"
                     className="icon"
                     disabled={n.ports.length <= 2}
-                    onClick={() => patch((m) => m.ports.splice(i, 1))}
+                    onClick={() => patch((m) => removePort(m, i))}
                   >
                     <X size={15} />
                   </button>
@@ -214,6 +232,7 @@ export function Inspector({
           {isMulti(n.kind) && (
             <button
               className="secondary wide"
+              disabled={n.ports.length >= 256}
               onClick={() =>
                 patch((m) =>
                   m.ports.push({

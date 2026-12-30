@@ -1,0 +1,148 @@
+.choice-timeout {
+  margin-top: 18px;
+  padding: 12px;
+  background: light-dark(#f5f7fc, #141b27);
+  border-radius: 10px;
+}
+.timeout-switch {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 550;
+}
+.timeout-switch svg {
+  color: var(--blue);
+}
+.timeout-switch i {
+  margin-left: auto;
+  background: light-dark(#b8c3d5, #526077);
+  padding: 3px;
+  width: 34px;
+  border-radius: 12px;
+}
+.timeout-switch i:after {
+  content: '';
+  display: block;
+  background: white;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px #0002;
+}
+.timeout-switch[aria-checked='true'] i {
+  background: var(--blue);
+}
+.timeout-switch[aria-checked='true'] i:after {
+  transform: translateX(14px);
+}
+.timeout-fields {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 10px;
+  padding-top: 12px;
+}
+.timeout-fields > div,
+.panel-body .timeout-fields label {
+  margin: 0;
+  color: light-dark(#596681, #bec9de);
+  font-size: 12px;
+}
+.timeout-fields input:not(.search input),
+.timeout-fields .target-btn {
+  margin-top: 7px;
+  height: 36px;
+  color: light-dark(#23324a, #eff4ff);
+}
+.prob-summary {
+  font-size: 12px;
+  color: light-dark(#637087, #b3c2d9);
+  line-height: 1.6;
+}
+.prob-info {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+.prob-info button {
+  color: var(--blue);
+  gap: 4px;
+}
+.prob-bar {
+  margin: 12px 0 9px;
+  height: 6px;
+  background: var(--border);
+  border-radius: 4px;
+  display: flex;
+  overflow: hidden;
+}
+.prob-bar i {
+  background: #8768eb;
+  box-shadow: inset -1px 0 #ffffff75;
+}
+.prob-bar i:nth-child(4n + 2) {
+  background: #39b5bc;
+}
+.prob-bar i:nth-child(4n + 3) {
+  background: #f3ab4e;
+}
+.prob-bar i:nth-child(4n) {
+  background: #e26b9b;
+}
+.port-config:has(.prob-field) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.prob-field {
+  flex: 0 0 78px;
+  position: relative;
+}
+.prob-field input:not(.search input) {
+  padding: 7px 20px 7px 5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+.prob-field input::-webkit-inner-spin-button,
+.prob-field input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.prob-field span {
+  position: absolute;
+  inset: 0 7px 0 auto;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+.branch .branch-info {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 550;
+  color: light-dark(#7053bf, #c4adff);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.choice-countdown {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+  color: light-dark(#7044bc, #d6bdff);
+  font-size: 12px;
+}
+.choice-countdown span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.choice-countdown b {
+  font-variant-numeric: tabular-nums;
+}
+.choice-countdown button {
+  color: var(--blue);
+}
+.choice-countdown.urgent {
+  color: light-dark(#c53946, #ff8998);
+}

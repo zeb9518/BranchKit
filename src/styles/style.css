@@ -376,6 +376,7 @@ section {
 .story {
   --tone: #14afc4;
 }
+.timedChoice,
 .choice {
   --tone: #8559ee;
 }

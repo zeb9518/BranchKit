@@ -1,3 +1,4 @@
+import { distribution, formatPercent, timeoutPort } from '../domain/branches.ts'
 import { timingLabel } from '../player/playback.ts'
 import { labels, isLogic, type Project } from '../domain/graph.ts'
 
@@ -54,6 +55,10 @@ export function script(p: Project) {
     lines.push('### ' + [n.stage, labels[n.kind], names.get(n.id)].filter(Boolean).join(' · '))
     if (n.text) lines.push((n.speaker ? n.speaker + '：' : '') + n.text)
     if (n.kind === 'story') lines.push('推进 · ' + timingLabel(n))
+    if (n.timeout)
+      lines.push(
+        '限时选择 · ' + n.timeout.seconds + ' 秒，超时默认选择「' + timeoutPort(n)?.label + '」',
+      )
     if (n.visual) lines.push('场景说明 · ' + n.visual)
     if (isLogic(n.kind))
       lines.push(
@@ -61,11 +66,12 @@ export function script(p: Project) {
       )
     if (n.risk)
       lines.push('- 提前结局 ' + n.risk.chance + '% → ' + names.get(n.risk.to) + '，否则按以下出口继续')
-    for (const o of n.ports)
+    const chances = n.kind === 'random' ? distribution(n.ports).percentages : undefined
+    for (const [i, o] of n.ports.entries())
       lines.push(
         '- ' +
           o.label +
-          (n.kind === 'random' ? ' (1/' + n.ports.length + ')' : '') +
+          (chances ? ' (' + formatPercent(chances[i]) + ')' : '') +
           ' → ' +
           names.get(o.to!),
       )

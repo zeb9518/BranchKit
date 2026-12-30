@@ -1,3 +1,4 @@
+import { branchLabel, distribution, formatPercent } from '../domain/branches'
 import { Badge } from '../shared/NodeBadge'
 import { useEffect } from 'react'
 import {
@@ -29,6 +30,7 @@ export type CardNode = Node<
 >
 export function Card({ id, data, selected }: NodeProps<CardNode>) {
   const { block: n, variable, problem, running } = data
+  const chances = n.kind === 'random' ? distribution(n.ports) : undefined
   const update = useUpdateNodeInternals()
   useEffect(() => {
     update(id)
@@ -64,7 +66,7 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
     >
       {n.kind !== 'start' && <Handle type="target" position={Position.Left} title="输入" />}
       <div className="card-head">
-        <Badge kind={n.kind} />
+        <Badge kind={n.timeout ? 'timedChoice' : n.kind} />
         <strong>{n.title || labels[n.kind]}</strong>
         {data.incoming && data.incoming.length > 1 && (
           <span className="join-badge" title={'汇合 · ' + data.incoming.join(' / ')}>
@@ -74,7 +76,6 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
         )}
         <button
           title="配置节点"
-
           className="more nodrag"
           onClick={(e) => {
             e.stopPropagation()
@@ -91,8 +92,12 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
         <div className="outputs">
           {n.ports.map((o, i) => (
             <div className="branch" key={o.id}>
-              <b>{n.kind === 'choice' ? String.fromCharCode(65 + i) : '⚄'}</b>
+              <b>{n.kind === 'choice' ? branchLabel(i) : '⚄'}</b>
               <span>{o.label}</span>
+              {chances && <small className="branch-info">{formatPercent(chances.percentages[i])}</small>}
+              {n.timeout?.portId === o.id && (
+                <small className="branch-info">{n.timeout.seconds}s 默认</small>
+              )}
               {outlet(i)}
             </div>
           ))}
@@ -133,7 +138,7 @@ export function Card({ id, data, selected }: NodeProps<CardNode>) {
         </div>
       )}
       {n.ports.length === 1 && outlet(0)}
-      {isMulti(n.kind) && (
+      {isMulti(n.kind) && n.ports.length < 256 && (
         <Handle
           type="source"
           position={Position.Right}

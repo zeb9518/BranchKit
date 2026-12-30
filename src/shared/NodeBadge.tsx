@@ -1,16 +1,21 @@
-import { Play, BookOpen, Flag, Split, Braces, Dices, ListTree } from 'lucide-react'
-import type { Kind } from '../domain/graph'
+import { Play, BookOpen, Flag, Split, Braces, Dices, ListTree, Timer } from 'lucide-react'
+import { labels } from '../domain/graph'
+
+export const presetLabels = { ...labels, timedChoice: '限时选择' }
+export type NodePreset = keyof typeof presetLabels
+
 const icons = {
   start: Play,
   story: BookOpen,
   end: Flag,
   condition: Split,
   choice: ListTree,
+  timedChoice: Timer,
   effect: Braces,
   random: Dices,
-} satisfies Record<Kind, typeof Play>
-export const kinds = Object.keys(icons) as Kind[]
-export function Badge({ kind }: { kind: Kind }) {
+} satisfies Record<NodePreset, typeof Play>
+export const kinds = Object.keys(icons) as NodePreset[]
+export function Badge({ kind }: { kind: NodePreset }) {
   const Glyph = icons[kind]
   return (
     <span className={'badge ' + kind}>
