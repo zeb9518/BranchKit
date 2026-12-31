@@ -1,5 +1,7 @@
-import { usesVariable, defaultRule, setNodeCondition } from '../domain/conditions'
-import { defaultCondition } from '../domain/choices'
+import { qualifiedVariables } from '../domain/objects'
+import { VariableForm } from './objects/VariableForm'
+import { ObjectManager } from './objects/ObjectManager'
+import { defaultRule, setNodeCondition } from '../domain/conditions'
 import { StageRegions, StageLabels, SnapGuides } from './CanvasOverlays'
 import { CanvasTools } from './CanvasTools'
 import { dragType } from './drag'
@@ -35,7 +37,7 @@ import {
   Play,
   Check,
   Workflow,
-  Trash2,
+  Boxes,
   X,
   PanelsTopLeft,
   Folders,
@@ -103,7 +105,7 @@ function initialHandles(n: Block): NodeHandle[] {
 }
 const nodeTypes = { card: Card, note: StickyNote },
   edgeTypes = { link: Link }
-type Popup = 'commands' | 'new' | 'rename' | 'var' | 'help' | 'copy'
+type Popup = 'objects' | 'commands' | 'new' | 'rename' | 'var' | 'help' | 'copy'
 type Pane = 'edit' | 'check' | 'play' | 'review'
 export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => void; blocked: boolean }) {
   const [aligning, setAligning] = useState<string[]>()
@@ -225,6 +227,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   const search = useRef<HTMLInputElement>(null)
   const picked = p.nodes.find((n) => n.id === selected)
   const pickedNote = p.notes?.find((n) => n.id === selected)
+  const displayVariables = useMemo(() => qualifiedVariables(p), [p.variables, p.objects])
   const variable = p.variables.find((v) => v.id === varId)
   const playing = pane === 'play'
   const checking = pane === 'check'
@@ -263,9 +266,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     setCurrent('')
     setMenu(undefined)
   }
-  const conditionPort = useRef<string | undefined>(undefined)
-  function modal(type: Popup, id = '', portId?: string) {
-    conditionPort.current = portId
+  function modal(type: Popup, id = '') {
     setSpace(false)
     setMenu(undefined)
     setError('')
@@ -590,22 +591,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
       setError('请输入名称')
       return
     }
-    if (popup === 'var') {
-      if (p.variables.some((v) => v.id !== varId && v.name === name)) {
-        setError('变量名已存在')
-        return
-      }
-      const v = { id: varId || uid(), name, value: Number(data.get('value')) }
-      edit((q) => {
-        if (variable) q.variables = q.variables.map((item) => (item.id === varId ? v : item))
-        else q.variables.push(v)
-        const n = q.nodes.find((a) => a.id === selected)
-        const port = n?.ports.find((o) => o.id === conditionPort.current)
-        if (port && (n?.kind === 'choice' || n?.kind === 'event')) port.condition = defaultCondition(v)
-        if (n?.kind === 'condition' && !n.variable && !n.condition) setNodeCondition(n, defaultRule(v))
-        if (n?.kind === 'effect' && !n.variable) n.variable = v.id
-      })
-    } else if (popup === 'rename' || popup === 'new' || popup === 'copy') {
+    if (popup === 'rename' || popup === 'new' || popup === 'copy') {
       const result = projectFromForm(data, popup, p)
       if (!result) return setError('请填写未使用的项目名称')
       if (popup === 'rename')
@@ -751,6 +737,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   if (!playing) {
     const mod = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'
     commands.unshift(
+      { title: '项目对象 · 管理属性与全局变量', run: () => modal('objects') },
       { title: '创建分区', run: () => setStage('') },
       { title: '添加便签', key: 'N', run: () => addNote() },
       { title: '运行测试', key: mod + ' Enter', run: test },
@@ -794,7 +781,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (blocked || ink || e.isComposing) return
+      if (blocked || ink || e.isComposing || popup === 'objects') return
       if (stage !== undefined) {
         if (e.key === 'Escape') setStage(undefined)
         return
@@ -1021,7 +1008,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
                 const point = rf.screenToFlowPosition(screen)
                 actions.current.insert(port, screen.x, screen.y, { x: point.x + 75, y: point.y })
               },
-        variables: p.variables,
+        variables: displayVariables,
         problem: problems.has(n.id),
         running: n.id === current,
         more: () => {
@@ -1062,7 +1049,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     marked,
     hand,
     rf,
-    p.variables,
+    displayVariables,
     problems,
     current,
   ])
@@ -1130,6 +1117,16 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         </button>
         <div className="grow" />
         <button
+          className="asset-button object-button"
+          title="项目对象"
+          aria-label="项目对象"
+          disabled={playing}
+          onClick={() => modal('objects')}
+        >
+          <Boxes size={16} />
+          <span>项目对象</span>
+        </button>
+        <button
           className="asset-button"
           title="素材库"
           aria-label="素材库"
@@ -1187,6 +1184,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
             search={search}
             add={add}
             collapse={() => setClosed(true)}
+            objects={(id) => modal('objects', id)}
             variable={(id) => modal('var', id)}
             help={() => modal('help')}
           />
@@ -1415,7 +1413,6 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
                 }}
                 remove={() => remove([selected])}
                 copy={() => copy(picked)}
-                variable={(portId) => modal('var', '', portId)}
               />
             </Panel>
           )}
@@ -1545,7 +1542,15 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
         </>
       )}
       {popup === 'commands' && <Commands actions={commands} close={() => show(undefined)} />}
-      {popup && popup !== 'commands' && (
+      {popup === 'objects' && (
+        <ObjectManager
+          initial={varId}
+          p={p}
+          close={() => show(undefined)}
+          inspect={(id) => inspect(id, true)}
+        />
+      )}
+      {popup && popup !== 'commands' && popup !== 'objects' && (
         <div
           className="overlay"
           onMouseDown={(e) => {
@@ -1577,6 +1582,13 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
                   change(copy.id, copy)
                 }}
               />
+            ) : popup === 'var' ? (
+              <VariableForm
+                p={p}
+                variable={variable}
+                cancel={() => show(undefined)}
+                finish={() => show(undefined)}
+              />
             ) : (
               <form
                 onSubmit={(e) => {
@@ -1584,52 +1596,9 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
                   submit(e.currentTarget)
                 }}
               >
-                {popup === 'var' ? (
-                  <>
-                    <label>
-                      变量名称
-                      <input
-                        autoFocus
-                        required
-                        maxLength={32}
-                        name="name"
-                        placeholder="例如 灵力"
-                        defaultValue={variable?.name}
-                      />
-                    </label>
-                    <label>
-                      初始值
-                      <input
-                        name="value"
-                        type="number"
-                        required
-                        step="any"
-                        defaultValue={variable?.value ?? 0}
-                      />
-                    </label>
-                  </>
-                ) : (
-                  <ProjectFields project={popup === 'new' ? undefined : p} copy={popup === 'copy'} />
-                )}
+                <ProjectFields project={popup === 'new' ? undefined : p} copy={popup === 'copy'} />
                 {error && <p role="alert">{error}</p>}
                 <div className="row actions">
-                  {variable && popup === 'var' && (
-                    <button
-                      type="button"
-                      className="icon danger"
-                      title="删除变量"
-                      onClick={() => {
-                        if (p.nodes.some((n) => usesVariable(n, variable.id))) {
-                          setError('仍有节点使用该变量，请先更换引用')
-                          return
-                        }
-                        edit((q) => (q.variables = q.variables.filter((v) => v.id !== varId)))
-                        show(undefined)
-                      }}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  )}
                   <div className="grow" />
                   <button className="secondary" type="button" onClick={() => show(undefined)}>
                     取消

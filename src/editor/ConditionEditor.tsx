@@ -6,7 +6,9 @@ import {
   type Condition,
   type ConditionRule,
 } from '../domain/conditions'
-import type { Variable } from '../domain/graph'
+import type { Project } from '../domain/graph'
+import { attributePath, qualifiedVariables, type Definition } from '../domain/objects'
+import { QuickAttribute } from './objects/QuickAttribute'
 import { Select } from '../shared/Select'
 
 const operationNames = {
@@ -20,20 +22,33 @@ const operationNames = {
 const comparisons = operators.map((op) => ({ value: op, label: op, hint: operationNames[op] }))
 
 export function VariableSelect({
-  variables,
+  p,
   value,
   change,
 }: {
-  variables: Variable[]
+  p: Project
   value: string
-  change: (id: string) => void
+  change: (id: string, addition?: Definition) => void
 }) {
+  const variables = qualifiedVariables(p)
   return (
     <Select
       label="项目变量"
       placeholder="选择变量"
       value={value}
-      search={variables.length > 6 ? '搜索变量' : undefined}
+      search="搜索或输入 对象.属性"
+      normalizeSearch={attributePath}
+      footer={(query, close) => (
+        <QuickAttribute
+          p={p}
+          query={query}
+          cancel={close}
+          apply={(addition) => {
+            change(addition.variable.id, addition)
+            close()
+          }}
+        />
+      )}
       options={variables.map((v) => ({
         value: v.id,
         label: v.name,
@@ -46,27 +61,29 @@ export function VariableSelect({
 
 export function ConditionEditor({
   condition,
-  variables,
+  p,
   change,
   remove,
 }: {
   condition: Condition
-  variables: Variable[]
-  change: (next: Condition, editingIndex?: number) => void
+  p: Project
+  change: (next: Condition, editingIndex?: number, addition?: Definition) => void
   remove?: () => void
 }) {
+  const variables = p.variables
   const rules = conditionRules(condition)
   const match = 'rules' in condition ? condition.match : 'all'
   const nextVariable = variables.find((v) => !rules.some((r) => r.variable === v.id)) ?? variables[0]
 
-  function update(next: ConditionRule[], editingIndex?: number) {
+  function update(next: ConditionRule[], editingIndex?: number, addition?: Definition) {
     if (!next.length) return remove?.()
-    change(next.length === 1 ? next[0] : { rules: next, match }, editingIndex)
+    change(next.length === 1 ? next[0] : { rules: next, match }, editingIndex, addition)
   }
-  function editRule(index: number, patch: Partial<ConditionRule>) {
+  function editRule(index: number, patch: Partial<ConditionRule>, addition?: Definition) {
     update(
       rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)),
       patch.value !== undefined ? index : undefined,
+      addition,
     )
   }
   return (
@@ -95,9 +112,9 @@ export function ConditionEditor({
           aria-label={'条件 ' + (i + 1)}
         >
           <VariableSelect
-            variables={variables}
+            p={p}
             value={rule.variable}
-            change={(variable) => editRule(i, { variable })}
+            change={(variable, addition) => editRule(i, { variable }, addition)}
           />
           <Select
             label={remove ? '比较方式' : '判断条件'}

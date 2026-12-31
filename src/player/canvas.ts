@@ -1,3 +1,4 @@
+import { qualifiedVariables } from '../domain/objects.ts'
 import { conditionLabel } from '../domain/conditions.ts'
 import { choiceState } from '../domain/choices.ts'
 import { branchLabel } from '../domain/branches.ts'
@@ -16,6 +17,7 @@ declare const dy:
       onLifecycleChange?: (listener: (s: { visible: boolean }) => void) => void
     }
 const project = (window as Window & { branchkit?: Project }).branchkit!
+const variables = qualifiedVariables(project)
 const sdk = typeof dy === 'undefined' ? undefined : dy
 const host = window as Window & {
   phonePreview?: boolean
@@ -200,8 +202,7 @@ function draw() {
   const n = index.get(state.id)!
   const heading = error ? '暂时无法继续' : n.speaker?.trim() || n.title
   const story = error ? '本次数值无法结算，请重新开始。' : n.text
-  const choices =
-    !error && n.kind === 'choice' ? choiceState(n, state.values, project.variables) : undefined
+  const choices = !error && n.kind === 'choice' ? choiceState(n, state.values, variables) : undefined
   const options: { id: string; label: string; reason?: string }[] = choices
     ? choices.options.map(({ port, reason }) => ({ id: port.id, label: port.label, reason }))
     : [{ id: '', label: error || n.kind === 'end' ? '重新开始' : '继续' }]
@@ -307,7 +308,7 @@ function draw() {
       const condition = choices?.options[row + startOption]?.port.condition
       const summary =
         condition && 'rules' in condition && ctx.measureText(reason).width > w - 82
-          ? '需要' + conditionLabel(condition, project.variables)
+          ? '需要' + conditionLabel(condition, variables)
           : reason
       text(short(summary, w - 65), 54, by + 36, '#536176')
       return

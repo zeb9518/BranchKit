@@ -16,6 +16,8 @@ export function Select({
   options,
   change,
   search,
+  normalizeSearch,
+  footer,
   clear,
   placeholder = '请选择',
 }: {
@@ -24,6 +26,8 @@ export function Select({
   options: Option[]
   change: (id: string) => void
   search?: string
+  normalizeSearch?: (text: string) => string
+  footer?: (query: string, close: () => void) => ReactNode
   clear?: () => void
   placeholder?: string
 }) {
@@ -34,13 +38,18 @@ export function Select({
   const [query, filter] = useState('')
   const [cursor, set] = useState(0)
   const current = options.find((o) => o.value === value)
-  const term = query.trim().toLowerCase()
-  const matches = (line: string) => line.toLowerCase().includes(term)
+  const normalize = (text: string) => (normalizeSearch?.(text) ?? text).toLowerCase()
+  const term = normalize(query.trim())
+  const matches = (line: string) => normalize(line).includes(term)
   const visible = !rect
     ? []
     : options.filter(
         (o) => !term || matches([o.label, o.hint, o.value].join(' ')) || o.lines?.some(matches),
       )
+  if (normalizeSearch && term) {
+    const exact = visible.findIndex((o) => normalize(o.label) === term)
+    if (exact > 0) visible.unshift(...visible.splice(exact, 1))
+  }
   function show() {
     filter('')
     set(
@@ -82,7 +91,11 @@ export function Select({
   }, [rect])
   const above = rect && innerHeight - rect.bottom < 300 && rect.top > innerHeight / 2
   const width =
-    rect && Math.min(innerWidth - 16, Math.max(rect.width, options[0]?.lines ? 366 : search ? 248 : 168))
+    rect &&
+    Math.min(
+      innerWidth - 16,
+      Math.max(rect.width, options[0]?.lines ? 366 : footer ? 304 : search ? 248 : 168),
+    )
   const active = visible[cursor] ? id + '-' + cursor : undefined
   return (
     <>
@@ -90,6 +103,7 @@ export function Select({
         ref={trigger}
         type="button"
         aria-label={label}
+        title={footer ? current?.label : undefined}
         aria-haspopup="listbox"
         aria-controls={rect ? id : undefined}
         aria-expanded={!!rect}
@@ -126,6 +140,7 @@ export function Select({
                 e.preventDefault()
                 close()
               }
+              if (footer && (e.key === 'Tab' || (e.target as HTMLElement).closest('form'))) return
               if (e.key === 'Tab') {
                 open(undefined)
                 trigger.current?.focus()
@@ -134,6 +149,7 @@ export function Select({
               if (e.key === 'Enter' || (!search && e.key === ' ')) {
                 e.preventDefault()
                 if (visible[cursor]) pick(visible[cursor])
+                else if (footer) pop.current?.querySelector('form')?.requestSubmit()
               }
               if (['ArrowUp', 'ArrowDown'].includes(e.key) && visible.length) {
                 e.preventDefault()
@@ -202,8 +218,9 @@ export function Select({
                   {current === o && <Check size={15} />}
                 </button>
               ))}
-              {!visible.length && <p>没有匹配项</p>}
+              {!visible.length && !footer && <p>没有匹配项</p>}
             </div>
+            {footer?.(query, close)}
             {clear && (
               <button
                 type="button"
@@ -218,7 +235,7 @@ export function Select({
               </button>
             )}
           </div>,
-          document.body,
+          trigger.current?.closest('dialog') ?? document.body,
         )}
     </>
   )

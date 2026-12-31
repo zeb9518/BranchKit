@@ -1,3 +1,4 @@
+import { qualifiedVariables, type ProjectObject } from './objects.ts'
 import {
   conditionRules,
   conditionLabel,
@@ -54,7 +55,7 @@ export type Block = {
   op: string
   value: number
 }
-export type Variable = { id: string; name: string; value: number }
+export type Variable = { id: string; objectId?: string; name: string; value: number }
 export type Note = {
   stage?: string
   id: string
@@ -65,6 +66,7 @@ export type Note = {
   height: number
 }
 export type Project = {
+  objects?: ProjectObject[]
   libraries?: string[]
   player?: 'wenxian'
   notes?: Note[]
@@ -343,7 +345,7 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
   let port = n.ports[0],
     note = ''
   if (n.kind === 'choice') {
-    const { options, timeout } = choiceState(n, values, p.variables)
+    const { options, timeout } = choiceState(n, values, qualifiedVariables(p))
     const selected =
       choice === null ? timeout : options.find((o) => o.port.id === choice && !o.reason)?.port
     if (!selected) throw Error('没有可用的选项，请检查触发条件')
@@ -369,13 +371,13 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
   if (n.kind === 'condition') {
     const condition = nodeCondition(n)
     port = n.ports[meetsCondition(condition, values) ? 0 : 1]
-    note = conditionLabel(condition, p.variables, values) + ' · ' + port.label
+    note = conditionLabel(condition, qualifiedVariables(p), values) + ' · ' + port.label
   }
   if (n.kind === 'effect') {
     const key = n.variable,
       x = values[key],
       v = n.value
-    const name = p.variables.find((item) => item.id === key)?.name
+    const name = qualifiedVariables(p).find((item) => item.id === key)?.name
     values[key] = n.op === '+=' ? x + v : n.op === '-=' ? x - v : v
     if (!Number.isFinite(values[key])) throw Error('数值超出范围')
     note = name + ' ' + x + ' → ' + values[key]

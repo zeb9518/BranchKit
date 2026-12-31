@@ -1,3 +1,4 @@
+import { qualifiedVariables } from '../domain/objects.ts'
 import { conditionLabel, nodeCondition } from '../domain/conditions.ts'
 import { distribution, formatPercent, timeoutPort } from '../domain/branches.ts'
 import { timingLabel } from '../player/playback.ts'
@@ -44,12 +45,13 @@ export function assets(p: Project) {
 }
 
 export function script(p: Project) {
+  const variables = qualifiedVariables(p)
   const names = new Map(p.nodes.map((n) => [n.id, n.title + ' (' + n.id + ')']))
   const lines = [
     '# ' + p.name,
     p.genre,
     '## 初始变量',
-    ...p.variables.map((v) => '- ' + v.name + ' = ' + v.value),
+    ...variables.map((v) => '- ' + v.name + ' = ' + v.value),
     '## 事件与分支',
   ]
   for (const n of p.nodes) {
@@ -68,10 +70,10 @@ export function script(p: Project) {
           (timeoutPort(n)?.condition ? '，不可用时改选首个可用项' : ''),
       )
     if (n.visual) lines.push('场景说明 · ' + n.visual)
-    if (n.kind === 'condition') lines.push('判断 · ' + conditionLabel(nodeCondition(n), p.variables))
+    if (n.kind === 'condition') lines.push('判断 · ' + conditionLabel(nodeCondition(n), variables))
     if (n.kind === 'effect')
       lines.push(
-        '变量 · ' + p.variables.find((v) => v.id === n.variable)?.name + ' ' + n.op + ' ' + n.value,
+        '变量 · ' + variables.find((v) => v.id === n.variable)?.name + ' ' + n.op + ' ' + n.value,
       )
     if (n.risk)
       lines.push('- 提前结局 ' + n.risk.chance + '% → ' + names.get(n.risk.to) + '，否则按以下出口继续')
@@ -82,7 +84,7 @@ export function script(p: Project) {
           o.label +
           (o.condition
             ? '（需要' +
-              conditionLabel(o.condition, p.variables) +
+              conditionLabel(o.condition, variables) +
               '，不满足时' +
               (o.condition.unmet === 'hide' ? '隐藏' : '置灰') +
               '）'

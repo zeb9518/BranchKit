@@ -1,6 +1,8 @@
+import { applyDefinition, type Definition } from '../domain/objects'
+import { AddAttribute } from './objects/QuickAttribute'
 import { OptionCondition } from './OptionCondition'
 import { ConditionEditor, VariableSelect } from './ConditionEditor'
-import { nodeCondition, setNodeCondition } from '../domain/conditions'
+import { defaultRule, nodeCondition, setNodeCondition } from '../domain/conditions'
 import { branchLabel, distribution, removePort } from '../domain/branches'
 import { ChoiceTimeout, ProbabilitySummary, ProbabilityField } from './BranchSettings'
 import { Select } from '../shared/Select'
@@ -54,7 +56,6 @@ export function Inspector({
   n,
   remove,
   copy,
-  variable,
   addSide,
   incoming,
 }: {
@@ -62,14 +63,20 @@ export function Inspector({
   n: Block
   remove: () => void
   copy: () => void
-  variable: (portId?: string) => void
   addSide: (port: string) => void
   incoming?: string[]
 }) {
+  const variables = p.variables
   const chances = n.kind === 'random' ? distribution(n.ports) : undefined
   const edit = useStudio((s) => s.edit)
-  function patch(fn: (node: Block) => void, key?: string) {
-    edit((q) => fn(q.nodes.find((m) => m.id === n.id)!), key && n.id + key)
+  function patch(fn: (node: Block) => void, key?: string, addition?: Definition) {
+    edit(
+      (q) => {
+        if (addition) applyDefinition(q, addition)
+        fn(q.nodes.find((m) => m.id === n.id)!)
+      },
+      key && n.id + key,
+    )
   }
   return (
     <>
@@ -195,40 +202,52 @@ export function Inspector({
       {n.kind === 'story' && <StoryTiming node={n} patch={patch} />}
       {n.kind === 'condition' && (
         <div className="node-condition">
-          {p.variables.length ? (
+          {variables.length ? (
             <ConditionEditor
-              variables={p.variables}
+              p={p}
               condition={nodeCondition(n)}
-              change={(next, index) =>
+              change={(next, index, addition) =>
                 patch(
                   (m) => setNodeCondition(m, next),
                   index === undefined ? undefined : 'condition' + index,
+                  addition,
                 )
               }
             />
           ) : (
-            <button className="secondary wide" onClick={() => variable()}>
-              <Plus size={15} />
-              添加变量
-            </button>
+            <AddAttribute
+              p={p}
+              apply={(addition) =>
+                patch((m) => setNodeCondition(m, defaultRule(addition.variable)), undefined, addition)
+              }
+            />
           )}
         </div>
       )}
       {n.kind === 'effect' && (
         <>
-          <label>
-            项目变量
-            <VariableSelect
-              variables={p.variables}
-              value={n.variable}
-              change={(value) => patch((m) => (m.variable = value))}
+          {variables.length ? (
+            <label>
+              项目变量
+              <VariableSelect
+                p={p}
+                value={n.variable}
+                change={(value, addition) => patch((m) => (m.variable = value), undefined, addition)}
+              />
+            </label>
+          ) : (
+            <AddAttribute
+              p={p}
+              apply={(addition) =>
+                patch(
+                  (m) => {
+                    m.variable = addition.variable.id
+                  },
+                  undefined,
+                  addition,
+                )
+              }
             />
-          </label>
-          {!p.variables.length && (
-            <button className="secondary wide" onClick={() => variable()}>
-              <Plus size={15} />
-              添加变量
-            </button>
           )}
           <label>
             赋值方式
@@ -379,15 +398,15 @@ export function Inspector({
                   <OptionCondition
                     event={n.kind === 'event'}
                     condition={o.condition}
-                    variables={p.variables}
-                    createVariable={() => variable(o.id)}
-                    change={(next, editingIndex) =>
+                    p={p}
+                    change={(next, editingIndex, addition) =>
                       patch(
                         (m) => {
                           if (next) m.ports[i].condition = next
                           else delete m.ports[i].condition
                         },
                         editingIndex !== undefined ? o.id + 'condition' + editingIndex : undefined,
+                        addition,
                       )
                     }
                   />

@@ -1,4 +1,4 @@
-import { Route, PanelsTopLeft, Plus } from 'lucide-react'
+import { Boxes, Route, PanelsTopLeft, Plus } from 'lucide-react'
 export function Guide({ createDemo }: { createDemo: () => void }) {
   return (
     <div className="guide">
@@ -32,6 +32,17 @@ export function Guide({ createDemo }: { createDemo: () => void }) {
         在已连接的选项下点「添加支线」，新剧情会接回原目标。点击支线连线可继续插入事件。汇合节点显示路径数，点开配置可查看来源。
       </p>
       <p>点击校验定位问题。运行测试时选择路径，查看数值和结局。</p>
+      <hr />
+      <h4>
+        <Boxes size={17} />
+        项目对象
+      </h4>
+      <p>
+        在节点的变量下拉框中输入「对象.属性」，例如「队伍.人数」，填好初始值，点击「创建并使用」。对象不存在时会一起创建。只填名称可创建全局变量。
+      </p>
+      <p>
+        左栏切到「对象」可快速添加或展开查看属性。顶栏「项目对象」可调整分类、批量移动旧变量。改名或移动不会断开节点引用。点击「画布引用」列中的次数可定位相关节点。
+      </p>
       <hr />
       <h4>
         <PanelsTopLeft size={17} />

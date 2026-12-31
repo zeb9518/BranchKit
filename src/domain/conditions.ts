@@ -25,12 +25,15 @@ export function setNodeCondition(node: Block, condition: Condition) {
   else delete node.condition
 }
 
+export function referencedVariables(node: Block) {
+  if (node.kind === 'effect') return [node.variable]
+  const keys = (condition: Condition) => conditionRules(condition).map((rule) => rule.variable)
+  if (node.kind === 'condition') return keys(nodeCondition(node))
+  return node.ports.flatMap((port) => (port.condition ? keys(port.condition) : []))
+}
+
 export function usesVariable(node: Block, id: string) {
-  const references = (condition: Condition) =>
-    conditionRules(condition).some((rule) => rule.variable === id)
-  if (node.kind === 'effect') return node.variable === id
-  if (node.kind === 'condition') return references(nodeCondition(node))
-  return node.ports.some((port) => port.condition && references(port.condition))
+  return referencedVariables(node).includes(id)
 }
 
 // Keep existing single rules readable in local projects and v1 files.

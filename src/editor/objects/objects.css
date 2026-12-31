@@ -1,0 +1,339 @@
+.object-manager {
+  --object-bg: light-dark(#f7f9fc, #151c28);
+  --object-tint: light-dark(#e9f0ff, #243b61);
+  --object-sub: light-dark(#637087, #acb9cc);
+  width: min(830px, 95vw);
+  height: min(580px, 90dvh);
+  color: inherit;
+  padding: 0;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  margin: auto;
+}
+.object-manager[open],
+.object-shelf,
+.object-detail,
+.object-empty {
+  display: flex;
+  flex-direction: column;
+}
+.object-manager::backdrop {
+  background: light-dark(#091a3938, #04091299);
+  backdrop-filter: blur(3px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .object-manager[open] {
+    animation: object-in 0.16s ease-out;
+  }
+  .object-manager[open].leaving {
+    animation: object-in 0.14s ease-in reverse forwards;
+  }
+  @keyframes object-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.99);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+.object-manager .panel-head h3,
+.object-title,
+.object-tools,
+.object-presets,
+.object-nav button,
+.object-refs button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.object-manager .panel-head h3 svg,
+.object-title > svg,
+.object-nav button[aria-pressed='true'] svg {
+  color: var(--blue);
+}
+.object-layout {
+  display: grid;
+  grid-template-columns: minmax(196px, 28%) 1fr;
+  min-height: 0;
+  flex: 1;
+}
+.object-shelf {
+  min-height: 0;
+  padding: 16px 12px;
+  gap: 10px;
+  background: var(--object-bg);
+  border-right: 1px solid var(--border);
+}
+.object-shelf .search {
+  background: light-dark(#fff, #1d2533);
+  margin: 0;
+}
+.object-nav {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+.object-nav button,
+.object-refs button {
+  width: 100%;
+  border-radius: 9px;
+  padding: 10px;
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 520;
+  line-height: 1.5;
+}
+.object-nav button + button {
+  margin-top: 3px;
+}
+.object-nav span,
+.object-refs span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.object-nav button small,
+.object-refs button small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--object-sub);
+}
+.object-nav button > small {
+  font-variant-numeric: tabular-nums;
+}
+.object-nav svg,
+.attribute-edit svg,
+.object-refs svg {
+  color: var(--object-sub);
+}
+.object-nav button:hover,
+.object-refs button:hover,
+.attribute-row:not(.attribute-head):hover {
+  background: light-dark(#edf1f7, #222d3f);
+}
+.object-nav button[aria-pressed='true'],
+.object-presets button[aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--object-tint);
+}
+.object-detail {
+  min-width: 0;
+  min-height: 0;
+  padding: 20px 24px 14px;
+}
+.object-title {
+  min-height: 32px;
+}
+.object-title h3 {
+  font-size: 17px;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.object-tools {
+  padding: 13px 0;
+  min-width: 0;
+}
+.object-tools .target-btn {
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+.object-tools small,
+.object-empty small,
+.object-nav p {
+  color: var(--object-sub);
+  font-size: 13px;
+}
+.object-detail form {
+  padding: 20px 3px 6px;
+}
+.object-manager [role='alert'],
+.attribute-form [role='alert'] {
+  font-size: 13px;
+  margin: 9px 0;
+  overflow-wrap: anywhere;
+}
+.object-presets {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.object-presets button {
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: var(--object-bg);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.object-presets button:hover,
+.object-presets button[aria-pressed='true'] {
+  border-color: var(--blue);
+}
+.object-confirm,
+.object-refs {
+  padding-top: 14px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.object-confirm .destructive {
+  background: #cb3e51;
+}
+.object-empty {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.object-empty > svg {
+  color: var(--blue);
+  margin-bottom: 6px;
+}
+.attribute-list {
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+.attribute-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 21%) 84px;
+  align-items: center;
+  gap: 6px;
+  min-height: 47px;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.attribute-row > span:nth-child(2) {
+  font-variant-numeric: tabular-nums;
+}
+.attribute-head {
+  background: var(--object-bg);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 35px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--object-sub);
+  font-size: 12px;
+}
+.attribute-head span:last-child {
+  text-align: center;
+}
+.attribute-links,
+.attribute-edit {
+  height: 100%;
+  min-height: 36px;
+  color: var(--blue);
+}
+.attribute-links:disabled {
+  color: var(--object-sub);
+  opacity: 1;
+}
+.attribute-edit {
+  justify-content: flex-start;
+  color: inherit;
+  text-align: left;
+}
+.attribute-edit svg:last-child {
+  opacity: 0;
+}
+.attribute-edit:hover svg:last-child,
+.attribute-edit:focus-visible svg:last-child {
+  opacity: 1;
+  color: var(--blue);
+}
+.attribute-row label.attribute-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  cursor: pointer;
+  align-self: stretch;
+}
+.attribute-row .attribute-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--blue);
+}
+.owner-field {
+  margin-top: 19px;
+  font-weight: 520;
+  font-size: 13px;
+}
+.owner-field .target-btn {
+  margin-top: 8px;
+}
+@media (max-width: 650px) {
+  .object-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-width: 0;
+  }
+  .object-shelf {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 10px;
+  }
+  .object-nav {
+    display: flex;
+    grid-row: 2;
+    grid-column: 1/-1;
+    gap: 5px;
+    overflow-x: auto;
+  }
+  .object-nav button {
+    width: auto;
+    flex: none;
+    max-width: 195px;
+    padding: 6px 9px;
+    gap: 6px;
+  }
+  .object-nav button + button {
+    margin: 0;
+  }
+  .object-nav span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .object-nav span small {
+    display: none;
+  }
+  .object-detail {
+    padding: 10px;
+  }
+  .object-tools {
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .object-tools .target-btn {
+    flex: 1;
+  }
+  .object-tools .target-btn small {
+    display: none;
+  }
+  .attribute-row {
+    grid-template-columns: minmax(0, 1fr) 58px 58px;
+    padding: 4px;
+  }
+  .object-tools button {
+    padding-inline: 7px;
+  }
+}

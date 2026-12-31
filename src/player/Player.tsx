@@ -1,3 +1,4 @@
+import { qualifiedVariables } from '../domain/objects.ts'
 import { useCatalog, referenced } from '../assets/catalog'
 import { choiceState } from '../domain/choices'
 import { useEffect, useEffectEvent, useState } from 'react'
@@ -24,6 +25,7 @@ export function Player({
   p: Project
   onStep: (id: string) => void
 }) {
+  const variables = qualifiedVariables(p)
   const media = referenced(
     p,
     useCatalog((s) => s.items),
@@ -33,7 +35,7 @@ export function Player({
   const s = steps.at(-1)!,
     n = p.nodes.find((a) => a.id === s.id)!
   const [paused, pause] = useState(false)
-  const choices = n.kind === 'choice' ? choiceState(n, s.values, p.variables) : undefined
+  const choices = n.kind === 'choice' ? choiceState(n, s.values, variables) : undefined
   const seconds = choices?.blocked ? 0 : (n.timeout?.seconds ?? duration(n))
   const [remaining, setRemaining] = useState(0)
   const tick = useEffectEvent(() => next(n.timeout ? null : undefined))
@@ -147,13 +149,13 @@ export function Player({
           重新开始
         </button>
       </div>
-      {!!p.variables.length && (
+      {!!variables.length && (
         <>
           <h4>
             <Settings2 size={15} />
             当前变量
           </h4>
-          {p.variables.map((v) => (
+          {variables.map((v) => (
             <div className="value" key={v.id}>
               {v.name}
               <b>{s.values[v.id]}</b>

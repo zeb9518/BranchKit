@@ -1,3 +1,4 @@
+import { qualifiedVariables } from '../src/domain/objects.ts'
 import { setNodeCondition } from '../src/domain/conditions.ts'
 import { choiceState } from '../src/domain/choices.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -27,6 +28,7 @@ import {
   choiceCondition,
   timeoutSeconds,
   variableSchema,
+  objectSchema,
   parseFile,
   toFile,
   playable,
@@ -113,12 +115,19 @@ server.registerTool(
     inputSchema: {
       name: z.string().trim().min(1).max(32),
       genre: z.string().max(16).default(''),
+      objects: z
+        .array(objectSchema)
+        .optional()
+        .describe(
+          '项目对象，每项包含 id、name 和自定义分类 category。variables 的 objectId 可指向对象 ID，省略时为全局变量。',
+        ),
       variables: z.array(variableSchema).default([]),
       nodes: z.array(scene).min(2).max(2000).optional(),
     },
   },
-  ({ name, genre, variables, nodes }) => {
+  ({ name, genre, variables, objects, nodes }) => {
     const p = blank(name, genre)
+    if (objects) p.objects = objects
     p.variables = variables
     if (nodes)
       p.nodes = nodes.map(({ ports, timeout, ...data }) => {
@@ -175,7 +184,7 @@ server.registerTool(
     for (let i = 0; i < budget; i++) {
       const n = p.nodes.find((n) => n.id === step.id)!
       trace.push({ id: n.id, title: n.title, note: step.note })
-      const state = n.kind === 'choice' ? choiceState(n, step.values, p.variables) : undefined
+      const state = n.kind === 'choice' ? choiceState(n, step.values, qualifiedVariables(p)) : undefined
       if (n.kind === 'end' || (state && !choices.length)) {
         const options = state?.options ?? []
         const disabled = options.flatMap(({ reason }, i) => (reason ? [{ option: i + 1, reason }] : []))

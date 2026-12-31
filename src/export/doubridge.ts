@@ -4,10 +4,11 @@ import { playable } from '../domain/projectFile.ts'
 import { assets, guide, script } from './handoff.ts'
 
 function data(p: Project) {
-  const { name, nodes, variables, genre } = playable(p)
+  const { name, nodes, variables, objects, genre } = playable(p)
   return JSON.stringify({
     name,
     genre,
+    objects,
     variables,
     nodes: nodes.map(({ position, visual, ...n }) => n),
   }).replaceAll('<', '\\u003c')

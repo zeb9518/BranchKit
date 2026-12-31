@@ -1,3 +1,4 @@
+import { objectProblem } from './objects.ts'
 import { operators } from './conditions.ts'
 import { z } from 'zod'
 import { type Project, validate } from './graph.ts'
@@ -10,7 +11,13 @@ const point = z.strictObject({
   x: z.number().min(-1e7).max(1e7),
   y: z.number().min(-1e7).max(1e7),
 })
+export const objectSchema = z.strictObject({
+  id,
+  name: z.string().trim().min(1).max(32),
+  category: z.string().trim().min(1).max(24),
+})
 export const variableSchema = z.strictObject({
+  objectId: id.optional(),
   id,
   name: z.string().trim().min(1).max(32),
   value: z.number(),
@@ -102,6 +109,7 @@ export const projectSchema = z
     id,
     name: z.string().trim().min(1).max(32),
     genre: z.string().max(16),
+    objects: z.array(objectSchema).optional(),
     variables: z.array(variableSchema),
     nodes: z.array(node).min(1).max(2000),
     notes: z.array(note).optional(),
@@ -113,11 +121,8 @@ export const projectSchema = z
       if (ids.has(a.id)) fail('节点、出口或便签 ID 重复')
       ids.add(a.id)
     }
-    if (
-      new Set(p.variables.map((v) => v.id)).size !== p.variables.length ||
-      new Set(p.variables.map((v) => v.name)).size !== p.variables.length
-    )
-      fail('变量重复')
+    const problem = objectProblem(p)
+    if (problem) fail(problem)
     if (p.nodes.filter((n) => n.kind === 'start').length !== 1) fail('需要一个开始节点')
     for (const n of p.nodes) {
       if (n.timeout && (n.kind !== 'choice' || !n.ports.some((o) => o.id === n.timeout!.portId)))

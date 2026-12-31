@@ -1,3 +1,4 @@
+import { qualifiedVariables } from '../domain/objects.ts'
 import { ArrowLeft, ArrowRight, ArrowUpLeft, Pencil } from 'lucide-react'
 import { labels, type Block, type Project } from '../domain/graph'
 import { useMemo } from 'react'
@@ -22,6 +23,7 @@ export function RouteReview({
   back?: () => void
   edit: () => void
 }) {
+  const variables = qualifiedVariables(project)
   const samples = useMemo(
     () => (project.player ? sampleOutcomes(node) : undefined),
     [node, project.player],
@@ -39,7 +41,7 @@ export function RouteReview({
           const example = !incoming && samples?.get(port.id)
           const reply = port.reply?.trim() || (example && example.reply)
           const failure = port.failure?.trim() || (example && example.failure)
-          const rule = port.condition && conditionLabel(port.condition, project.variables)
+          const rule = port.condition && conditionLabel(port.condition, variables)
           const fallback = from.kind === 'event' && from.ports.at(-1)?.id === port.id
           const meta = [
             rule,
@@ -98,10 +100,10 @@ export function RouteReview({
         <Badge kind={node.kind} />
         {node.title}
       </h4>
-      {node.kind === 'condition' && <p>{conditionLabel(nodeCondition(node), project.variables)}</p>}
+      {node.kind === 'condition' && <p>{conditionLabel(nodeCondition(node), variables)}</p>}
       {node.kind === 'effect' && (
         <p>
-          {project.variables.find((v) => v.id === node.variable)?.name} {node.op} {node.value}
+          {variables.find((v) => v.id === node.variable)?.name} {node.op} {node.value}
         </p>
       )}
       {node.kind === 'loop' && <p>最多循环 {node.value} 次</p>}

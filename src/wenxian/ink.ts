@@ -1,3 +1,4 @@
+import { qualifiedVariables } from '../domain/objects.ts'
 import { advance, initial, stepBudget, type Block, type Project, type Step } from '../domain/graph.ts'
 import { choiceState } from '../domain/choices.ts'
 import { scheduled, finalIds } from './inkProject.ts'
@@ -147,7 +148,7 @@ export type InkOption = { id: string; label: string; locked?: string; action?: n
 export function choices(p: Project, r: InkRun): InkOption[] {
   const n = current(p, r)
   const card = n.encounter ? scene(r.life) : undefined
-  return choiceState(n, r.step.values, p.variables).options.map(({ port, reason }) => {
+  return choiceState(n, r.step.values, qualifiedVariables(p)).options.map(({ port, reason }) => {
     const rule = port.action === undefined ? undefined : card?.options[port.action]
     return { id: port.id, label: port.label, action: port.action, rule, locked: reason ?? rule?.locked }
   })

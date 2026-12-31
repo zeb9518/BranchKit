@@ -1,27 +1,32 @@
 import { EyeOff, ListFilter, LockKeyhole } from 'lucide-react'
 import { defaultCondition, type ChoiceCondition } from '../domain/choices'
-import type { Variable } from '../domain/graph'
+import type { Project } from '../domain/graph'
+import type { Definition } from '../domain/objects'
+import { AddAttribute } from './objects/QuickAttribute'
 import { ConditionEditor } from './ConditionEditor'
 
 export function OptionCondition({
   condition,
-  variables,
-  createVariable,
+  p,
   change,
   event = false,
 }: {
   event?: boolean
   condition?: ChoiceCondition
-  variables: Variable[]
-  createVariable: () => void
-  change: (next?: ChoiceCondition, editingIndex?: number) => void
+  p: Project
+  change: (next?: ChoiceCondition, editingIndex?: number, addition?: Definition) => void
 }) {
+  if (!condition && !p.variables.length)
+    return (
+      <AddAttribute
+        p={p}
+        choice
+        apply={(addition) => change(defaultCondition(addition.variable), undefined, addition)}
+      />
+    )
   if (!condition)
     return (
-      <button
-        className="add-condition"
-        onClick={() => (variables.length ? change(defaultCondition(variables[0])) : createVariable())}
-      >
+      <button className="add-condition" onClick={() => change(defaultCondition(p.variables[0]))}>
         <ListFilter size={14} />
         添加条件
       </button>
@@ -30,8 +35,8 @@ export function OptionCondition({
     <div className="option-condition">
       <ConditionEditor
         condition={condition}
-        variables={variables}
-        change={(next, index) => change({ ...next, unmet: condition.unmet }, index)}
+        p={p}
+        change={(next, index, addition) => change({ ...next, unmet: condition.unmet }, index, addition)}
         remove={() => change()}
       />
       {!event && (
