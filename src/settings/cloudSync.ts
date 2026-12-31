@@ -92,6 +92,7 @@ async function run(work: () => Promise<string>, syncing = false) {
 // One automatic attempt per edit batch. Failed requests wait for a new edit,
 // a network recovery, or an explicit retry instead of polling the bucket.
 let attempted: ReturnType<typeof useStudio.getState>['pendingEdits'] | undefined
+let attemptedChanges: ReturnType<typeof useStudio.getState>['cloudChanges'][string] | undefined
 let attemptedAssets: number | undefined
 function sync() {
   const c = useCloud.getState().config
@@ -99,18 +100,33 @@ function sync() {
   return run(async () => {
     const state = useStudio.getState()
     const snapshot = useCatalog.getState()
+    const queued = state.cloudChanges[c.target]
+    attemptedChanges = queued
     attempted = state.pendingEdits
     attemptedAssets = snapshot.meta.pending
     const saved = localStorage.getItem('branchkit.workspace.v1')
-    if (!saved || JSON.stringify(JSON.parse(saved).state.projects) !== JSON.stringify(state.projects))
+    const persisted = saved && JSON.parse(saved).state
+    if (
+      !persisted ||
+      JSON.stringify(persisted.projects) !== JSON.stringify(state.projects) ||
+      JSON.stringify(persisted.trash ?? []) !== JSON.stringify(state.trash) ||
+      JSON.stringify(persisted.cloudChanges ?? {}) !== JSON.stringify(state.cloudChanges) ||
+      JSON.stringify(persisted.bases ?? {}) !== JSON.stringify(state.bases)
+    )
       throw Error('本地项目有未保存的更改或其他标签页已修改项目，请确认后再同步。')
     const payload = {
       projects: state.projects,
       skip: state.trash.map((p) => p.id),
       base: state.bases[c.target] ?? {},
+      changes: Object.fromEntries(Object.entries(queued ?? {}).map(([id, edit]) => [id, edit.action])),
     }
     const { result: r, save } = await transferAssets(call, c.target, payload, state.trash, snapshot)
     const incoming = projectSchema.array().parse(r.projects)
+    const trashed = projectSchema.array().parse(r.trashed ?? [])
+    const purged = new Set(r.purged ?? [])
+    const present = new Set(incoming.map((p) => p.id))
+    const trash = state.trash.filter((p) => !purged.has(p.id) && !present.has(p.id))
+    for (const p of trashed) if (!trash.some((t) => t.id === p.id)) trash.unshift(p)
     function unchanged() {
       const now = useStudio.getState()
       if (
@@ -124,16 +140,22 @@ function sync() {
     unchanged()
     await save()
     const now = unchanged()
-    const changed = r.downloaded > 0
+    const changed = r.downloaded > 0 || incoming.length !== state.projects.length
+    const cloudChanges = { ...now.cloudChanges }
+    delete cloudChanges[c.target]
     const projects = changed ? incoming : state.projects
-    const active = now.active || projects[0]?.id || ''
+    const active = present.has(now.active) ? now.active : (projects[0]?.id ?? '')
     const modified =
-      changed &&
-      JSON.stringify(now.projects.find((p) => p.id === active)) !==
-        JSON.stringify(projects.find((p) => p.id === active))
+      active !== now.active ||
+      (changed &&
+        JSON.stringify(now.projects.find((p) => p.id === active)) !==
+          JSON.stringify(projects.find((p) => p.id === active)))
     const bases = { ...now.bases, [c.target]: r.base }
     if (
       changed ||
+      queued ||
+      trashed.length ||
+      purged.size ||
       Object.keys(now.pendingEdits).length ||
       JSON.stringify(bases) !== JSON.stringify(now.bases)
     ) {
@@ -145,6 +167,8 @@ function sync() {
       try {
         useStudio.setState({
           projects,
+          trash,
+          cloudChanges,
           active,
           bases,
           pendingEdits: {},
@@ -167,6 +191,10 @@ function sync() {
       ' 个，已下载 ' +
       r.downloaded +
       ' 个' +
+      (trashed.length ? '，移入回收站 ' + trashed.length + ' 个' : '') +
+      (purged.size ? '，永久删除 ' + purged.size + ' 个' : '') +
+      (r.cleaned ? '，清理旧文件 ' + r.cleaned + ' 份' : '') +
+      (r.blocked ? '。有 ' + r.blocked + ' 个项目在其他设备上已更新，已保留云端版本，未执行删除' : '') +
       (r.assets?.length
         ? '，素材库 ' +
           r.assets.length +
@@ -179,7 +207,8 @@ function sync() {
   }, true)
 }
 export function usePreferences() {
-  const { auto, opened, busy } = useCloud()
+  const { auto, opened, busy, config } = useCloud()
+  const changes = useStudio((s) => (config ? s.cloudChanges[config.target] : undefined))
   const edits = useStudio((s) => s.pendingEdits)
   const pending = useCatalog((s) => s.meta.pending)
   const ready = useCatalog((s) => s.ready)
@@ -195,6 +224,7 @@ export function usePreferences() {
   useEffect(() => {
     if (!auto || busy || !ready) return
     const timestamps = Object.values(edits)
+    if (changes) timestamps.push(...Object.values(changes).map((e) => e.at))
     if (pending) timestamps.push(pending)
     if (!timestamps.length) return
     const due = Math.max(...timestamps) + 60000
@@ -206,6 +236,7 @@ export function usePreferences() {
           if (
             !navigator.onLine ||
             useStudio.getState().pendingEdits !== edits ||
+            (config && useStudio.getState().cloudChanges[config.target] !== changes) ||
             useCatalog.getState().meta.pending !== pending ||
             !useCloud.getState().auto
           )
@@ -215,13 +246,13 @@ export function usePreferences() {
         Math.max(0, due - Date.now()),
       )
     }
-    if (attempted !== edits || attemptedAssets !== pending) schedule()
+    if (attempted !== edits || attemptedChanges !== changes || attemptedAssets !== pending) schedule()
     window.addEventListener('online', schedule)
     return () => {
       window.clearTimeout(timer)
       window.removeEventListener('online', schedule)
     }
-  }, [auto, busy, edits, pending, ready])
+  }, [auto, busy, edits, changes, config, pending, ready])
   return opened
 }
 

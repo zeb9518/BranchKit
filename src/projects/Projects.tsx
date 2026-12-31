@@ -1,5 +1,6 @@
 import { useModal } from '../shared/useModal'
 import { ProjectFields, projectFromForm } from './ProjectFields'
+import { useCloud } from '../settings/cloudSync'
 import { SettingsButton } from '../settings/Settings'
 import { Phone } from '../player/Phone'
 import { useState, useRef } from 'react'
@@ -165,7 +166,8 @@ export function Projects({
   online: boolean
   close: () => void
 }) {
-  const { projects, trash, active, switchTo, restore, purge, discard, rename } = useStudio()
+  const { projects, trash, active, switchTo, restore, purge, discard, rename, bases } = useStudio()
+  const destination = useCloud((s) => s.config?.target)
   const [page, setPage] = useState<Page>(entry),
     [target, setTarget] = useState(active),
     [query, search] = useState(''),
@@ -352,7 +354,7 @@ export function Projects({
                       <>
                         <button
                           onClick={() => {
-                            restore(p.id)
+                            restore(p.id, destination)
                             go('list')
                           }}
                         >
@@ -429,6 +431,13 @@ export function Projects({
                 ? '项目、节点和便签将从此浏览器永久移除，此操作无法撤销。'
                 : '项目和便签将一起移入回收站，你可以随时恢复。'}
             </p>
+            {destination && bases[destination]?.[target] && (
+              <p>
+                {removed
+                  ? '下次同步将删除当前云端的项目文件和历史快照，其他设备同步后也会移除该项目。共享素材会保留。'
+                  : '下次同步后，其他设备也会将此项目移入回收站。恢复操作同样会同步。'}
+              </p>
+            )}
             <div className="hub-actions">
               <button className="secondary" onClick={cancel}>
                 取消
@@ -436,8 +445,8 @@ export function Projects({
               <button
                 className="primary destructive"
                 onClick={() => {
-                  if (removed) purge(target)
-                  else discard(target)
+                  if (removed) purge(target, destination)
+                  else discard(target, destination)
                   go(removed ? 'trash' : 'list')
                 }}
               >

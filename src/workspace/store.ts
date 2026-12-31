@@ -3,15 +3,17 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { example, type Project } from '../domain/graph.ts'
 
+type ProjectAction = 'trash' | 'purge' | 'restore'
 type State = {
+  cloudChanges: Record<string, Record<string, { action: ProjectAction; at: number }>>
   revision: number
   pendingEdits: Record<string, number>
   bases: Record<string, Record<string, { origin: string; rev: string; digest: string }>>
   projects: Project[]
   trash: Project[]
-  discard: (id: string) => void
-  restore: (id: string) => void
-  purge: (id: string) => void
+  discard: (id: string, target?: string) => void
+  restore: (id: string, target?: string) => void
+  purge: (id: string, target?: string) => void
   rename: (id: string, name: string, genre: string) => void
   linkLibrary: (project: string, library: string, bind: boolean) => void
   receive: (projects: Project[]) => void
@@ -30,11 +32,26 @@ let lastGroup = '',
 function pending(s: State, id: string) {
   return { ...s.pendingEdits, [id]: Date.now() }
 }
+// Queue only explicit actions for the selected cloud destination. A later
+// local action cancels a contradictory queued action after switching buckets.
+function queue(s: State, id: string, target: string | undefined, action: ProjectAction) {
+  const cloudChanges = { ...s.cloudChanges }
+  for (const [key, edits] of Object.entries(cloudChanges)) {
+    if (!edits[id]) continue
+    const rest = { ...edits }
+    delete rest[id]
+    if (Object.keys(rest).length) cloudChanges[key] = rest
+    else delete cloudChanges[key]
+  }
+  if (target && s.bases[target]?.[id])
+    cloudChanges[target] = { ...cloudChanges[target], [id]: { action, at: Date.now() } }
+  return cloudChanges
+}
 function replace(s: State, p: Project) {
   return s.projects.map((old) => (old.id === p.id ? p : old))
 }
 const storage = createJSONStorage<
-  Pick<State, 'projects' | 'pendingEdits' | 'bases' | 'trash' | 'active' | 'snapping'>
+  Pick<State, 'cloudChanges' | 'projects' | 'pendingEdits' | 'bases' | 'trash' | 'active' | 'snapping'>
 >(() => ({
   getItem: (key) => localStorage.getItem(key),
   setItem: (key, value) => {
@@ -51,12 +68,13 @@ export const useStudio = create<State>()(
   persist(
     (set) => ({
       revision: 0,
+      cloudChanges: {},
       pendingEdits: {},
       bases: {},
       projects: [a, example(true)],
       active: a.id,
       trash: [],
-      discard: (id) =>
+      discard: (id, target) =>
         set((s) => {
           const p = s.projects.find((q) => q.id === id)
           if (!p) return s
@@ -67,17 +85,27 @@ export const useStudio = create<State>()(
           return {
             projects,
             pendingEdits,
+            cloudChanges: queue(s, id, target, 'trash'),
             trash: [p, ...s.trash],
             ...(id === s.active ? { active: projects[0]?.id ?? '', past: [], future: [] } : {}),
           }
         }),
-      purge: (id) => set((s) => ({ trash: s.trash.filter((q) => q.id !== id) })),
-      restore: (id) =>
+      purge: (id, target) =>
+        set((s) =>
+          s.trash.some((q) => q.id === id)
+            ? {
+                cloudChanges: queue(s, id, target, 'purge'),
+                trash: s.trash.filter((q) => q.id !== id),
+              }
+            : s,
+        ),
+      restore: (id, target) =>
         set((s) => {
           const p = s.trash.find((q) => q.id === id)
           if (!p) return s
           return {
             pendingEdits: pending(s, id),
+            cloudChanges: queue(s, id, target, 'restore'),
             projects: [{ ...p, name: freeName(s.projects, p.name) }, ...s.projects],
             trash: s.trash.filter((q) => q.id !== id),
             active: s.active || id,
@@ -176,7 +204,8 @@ export const useStudio = create<State>()(
     {
       name: 'branchkit.workspace.v1',
       storage,
-      partialize: ({ projects, trash, active, snapping, bases, pendingEdits }) => ({
+      partialize: ({ cloudChanges, projects, trash, active, snapping, bases, pendingEdits }) => ({
+        cloudChanges,
         pendingEdits,
         projects,
         trash,

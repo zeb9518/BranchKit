@@ -1,13 +1,13 @@
-import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { id, parseFile, projectSchema, toFile, freeName } from '../src/domain/projectFile.ts'
 import { example, type Project } from '../src/domain/graph.ts'
+import { hash, readHistory, type Revision } from './history.ts'
 export interface Bucket {
   list: () => Promise<string[]>
   get: (key: string) => Promise<string>
   put: (key: string, data: string) => Promise<void>
+  remove?: (key: string) => Promise<void>
 }
-const hash = (data: string) => createHash('sha256').update(data).digest('hex')
 const digest = (p: Project) => hash(JSON.stringify(toFile(p)))
 const hex = z.string().regex(/^[a-f0-9]{64}$/)
 const baseSchema = z.record(id, z.strictObject({ origin: id, rev: hex, digest: hex }))
@@ -15,63 +15,23 @@ export const requestSchema = z.strictObject({
   projects: z.array(projectSchema),
   skip: z.array(id),
   base: baseSchema,
+  changes: z.record(id, z.enum(['trash', 'purge', 'restore'])).optional(),
 })
 type Request = z.infer<typeof requestSchema>
-type Revision = { origin: string; rev: string; parent: string; key: string }
-
-// Keys are immutable. Sibling revisions mean two devices edited the same base.
-// The first branch keeps the original ID. Other branches have stable independent IDs.
-function heads(keys: string[]) {
-  const children = new Map<string, Revision[]>(),
-    roots = new Set<string>()
-  const result = new Map<string, Revision>()
-  for (const key of new Set(keys.sort())) {
-    const m = /^([\w-]{1,80})\/(0|[a-f0-9]{64})\.([a-f0-9]{64})\.json$/.exec(key)
-    if (!m) continue
-    const [, origin, parent, rev] = m
-    id.parse(origin)
-    roots.add(origin)
-    const k = origin + '/' + parent
-    if (!children.has(k)) children.set(k, [])
-    children.get(k)!.push({ origin, parent, rev, key })
-  }
-  const stack = [...roots].map((origin) => ({
-    local: origin,
-    origin,
-    rev: '0',
-  }))
-  const visited = new Set<string>()
-  while (stack.length) {
-    const { local, origin, rev } = stack.pop()!
-    const key = origin + '/' + rev
-    if (visited.has(key)) throw Error('invalid history')
-    visited.add(key)
-    for (const [i, child] of (children.get(key) ?? []).entries()) {
-      const branch = i === 0 ? local : 'fork-' + child.rev
-      if (i && roots.has(branch)) throw Error('ambiguous history')
-      result.set(branch, child)
-      stack.push({ local: branch, origin, rev: child.rev })
-    }
-  }
-  if (visited.size !== childrenCount(children) + roots.size) throw Error('incomplete history')
-  return result
-}
-function childrenCount(map: Map<string, Revision[]>) {
-  let count = 0
-  for (const rows of map.values()) count += rows.length
-  return count
-}
 export async function synchronize(bucket: Bucket, request: Request) {
-  const { projects, skip, base } = requestSchema.parse(request)
-  const keys = await bucket.list()
-  const before = heads(keys)
+  const { projects, skip, base, changes = {} } = requestSchema.parse(request)
+  const history = await readHistory(bucket, await bucket.list())
+  const before = history.heads()
   const local = new Map(projects.map((p) => [p.id, p]))
   const hidden = new Set(skip)
+  const cleanup = new Set<string>()
+  const blocked = new Set<string>()
   let uploaded = 0,
     downloaded = 0,
     conflicts = 0
   const cached = new Map<string, Project>()
   async function load(r: Revision) {
+    if (r.kind !== 'json') throw Error('invalid history')
     if (cached.has(r.rev)) return cached.get(r.rev)!
     const data = await bucket.get(r.key)
     if (hash(r.parent + ':' + data) !== r.rev) throw Error('corrupt version')
@@ -79,42 +39,120 @@ export async function synchronize(bucket: Bucket, request: Request) {
     cached.set(r.rev, p)
     return p
   }
+  // Absence is never a delete. Only act on an explicit instruction for a
+  // revision this device has actually seen in this bucket and prefix.
+  for (const [key, action] of Object.entries(changes)) {
+    if (action === 'restore') continue
+    const last = base[key],
+      head = before.get(key)
+    if (
+      !last ||
+      !head ||
+      local.has(key) ||
+      hidden.has(key) !== (action === 'trash') ||
+      last.origin !== head.origin
+    )
+      throw Error('missing base')
+    if (head.kind === action || head.kind === 'purge') {
+      cleanup.add(head.origin)
+      continue
+    }
+    // A permanent delete can follow an unacknowledged move to trash.
+    if (head.rev !== last.rev && !(head.kind === 'trash' && head.parent === last.rev)) {
+      blocked.add(key)
+      continue
+    }
+    await history.write(head.origin, head.rev, action)
+    cleanup.add(head.origin)
+  }
   for (const p of projects) {
     const last = base[p.id],
       head = before.get(p.id)
-    if (last && last.digest === digest(p) && head) continue
+    const restore =
+      changes[p.id] === 'restore' &&
+      head?.kind === 'trash' &&
+      (head.rev === last?.rev || head.parent === last?.rev)
+    if (changes[p.id] === 'restore' && head?.kind === 'json' && head.parent === last?.rev)
+      cleanup.add(head.origin)
+    if (
+      !restore &&
+      last &&
+      last.digest === digest(p) &&
+      head &&
+      !(head.kind === 'purge' && changes[p.id] === 'restore')
+    )
+      continue
     if (!last && head) {
       if (
         (p.id === 'branchkit-life' || p.id === 'branchkit-cultivation') &&
         digest(example(p.id === 'branchkit-life')) === digest(p)
       )
         continue
-      if (digest(await load(head)) === digest(p)) continue
+      if (head.kind === 'json' && digest(await load(head)) === digest(p)) continue
+    }
+    if (head && head.kind !== 'json' && !restore) {
+      // Save an offline edit independently. Attaching it to a compacted
+      // ancestor could change sibling order and bring a deleted ID back.
+      const copyId = 'saved-' + hash(p.id + ':' + digest(p))
+      if (!before.has(copyId)) {
+        const copy = { ...p, id: copyId, name: p.name.slice(0, 22) + ' · 冲突副本' }
+        const r = await history.write(copyId, '0', 'json', JSON.stringify(toFile(copy)))
+        cached.set(r.rev, copy)
+        uploaded++
+        conflicts++
+      }
+      continue
     }
     const origin = last?.origin ?? p.id,
-      parent = last?.rev ?? '0'
-    if (last && !keys.some((k) => k.startsWith(origin + '/') && k.endsWith('.' + parent + '.json')))
-      throw Error('missing base')
+      parent = restore ? head.rev : (last?.rev ?? '0')
+    if (last && !history.find(origin, parent)) throw Error('missing base')
     const data = JSON.stringify(toFile(p))
     const rev = hash(parent + ':' + data)
-    const key = origin + '/' + parent + '.' + rev + '.json'
-    if (!keys.includes(key)) {
-      await bucket.put(key, data)
+    if (!history.find(origin, rev)) {
+      await history.write(origin, parent, 'json', data)
       uploaded++
-      keys.push(key)
     }
+    cleanup.add(origin)
     cached.set(rev, p)
   }
-  const updated = heads(keys)
+  const updated = history.heads()
   const next = { ...base }
+  const trashed: Project[] = [],
+    purged: string[] = []
   for (const [key, r] of updated) {
     const last = base[key],
       old = local.get(key)
-    if (hidden.has(key) || (!old && last)) continue
+    if (r.kind !== 'json') {
+      local.delete(key)
+      if (r.kind === 'purge') {
+        if (last?.rev !== r.rev || old || hidden.has(key)) purged.push(key)
+        next[key] = { origin: r.origin, rev: r.rev, digest: r.rev }
+      } else {
+        if (last?.rev === r.rev && hidden.has(key)) continue
+        const source = await load(history.parent(r))
+        const p =
+          old && last?.rev === r.parent && last.digest === digest(old) ? old : { ...source, id: key }
+        trashed.push(p)
+        next[key] = { origin: r.origin, rev: r.rev, digest: digest(p) }
+      }
+      continue
+    }
+    const restored = last && history.find(last.origin, last.rev)?.kind === 'trash'
+    if (!blocked.has(key) && !restored) {
+      if (hidden.has(key)) continue
+      if (!old && last) {
+        // Pre-upgrade local purges had no server instruction. Let the user
+        // review the remaining cloud copy in trash before deleting it.
+        const p = { ...(await load(r)), id: key }
+        trashed.push(p)
+        next[key] = { origin: r.origin, rev: r.rev, digest: digest(p) }
+        continue
+      }
+    }
     if (old && last?.rev === r.rev && last.digest === digest(old)) continue
     const source = await load(r)
     const isFork = key !== source.id
-    let p = { ...source, id: key }
+    const p = { ...source, id: key }
     if (isFork) {
       p.name = p.name.slice(0, 22) + ' · 冲突副本'
       if (!last) conflicts++
@@ -129,11 +167,16 @@ export async function synchronize(bucket: Bucket, request: Request) {
     }
     next[key] = { origin: r.origin, rev: r.rev, digest: digest(p) }
   }
+  const cleaned = await history.compact(updated, cleanup)
   return {
     projects: [...local.values()],
     base: next,
     uploaded,
     downloaded,
     conflicts,
+    trashed,
+    purged,
+    cleaned,
+    blocked: blocked.size,
   }
 }

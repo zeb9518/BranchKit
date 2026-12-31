@@ -82,6 +82,9 @@ async function storage(c: Settings): Promise<Bucket> {
       async get(k) {
         return (await client.getObject({ ...opt, Key: prefix + k })).Body.toString('utf8')
       },
+      async remove(k) {
+        await client.deleteObject({ ...opt, Key: prefix + k })
+      },
       async put(k, data) {
         await client.putObject({
           ...opt,
@@ -118,6 +121,9 @@ async function storage(c: Settings): Promise<Bucket> {
     },
     async get(k) {
       return (await client.get(prefix + k)).content.toString('utf8')
+    },
+    async remove(k) {
+      await client.delete(prefix + k)
     },
     async put(k, data) {
       await client.put(prefix + k, Buffer.from(data), {

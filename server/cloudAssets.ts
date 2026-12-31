@@ -30,7 +30,7 @@ export async function assetChunk(bucket: Bucket, payload: unknown) {
 
 const request = requestSchema.extend({
   assets: manifest.optional(),
-  // Local trash is not synced, but restored projects must retain their pictures.
+  // Keep pictures referenced by local edits in the recycle bin.
   keep: z.array(uuid).optional(),
 })
 type Entry = { key: string; digest: string }
@@ -107,7 +107,7 @@ export async function syncWorkspace(bucket: Bucket, payload: unknown) {
   const local = new Map(assets.map((lib) => [lib.id, lib]))
   const result = await synchronize({ ...bucket, list: async () => [...keys] }, projects)
   const used = new Set(keep)
-  for (const p of [...result.projects, ...projects.projects])
+  for (const p of [...result.projects, ...result.trashed, ...projects.projects])
     for (const n of p.nodes)
       for (const id of [n.media?.portrait, n.media?.background]) if (id) used.add(id)
 

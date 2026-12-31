@@ -213,11 +213,15 @@ test('深色设置持久化、跟随系统，云端参数只提交给本机服�
   await expect(page.getByLabel('SecretKey')).toHaveValue('')
 })
 
-test('两台设备用同一存储桶首次同步，修改后回传并保存到本地', async ({ browser }) => {
+test('双端同步编辑、回收站、恢复和永久删除，刷新可继续同步', async ({ browser }) => {
+  test.setTimeout(35000)
   const { cloud } = await import('../server/cloud')
   const objects = new Map<string, string>()
   const bucket = {
     list: async () => [...objects.keys()],
+    remove: async (key: string) => {
+      objects.delete(key)
+    },
     get: async (key: string) => objects.get(key)!,
     put: async (key: string, data: string) => {
       objects.set(key, data)
@@ -269,6 +273,48 @@ test('两台设备用同一存储桶首次同步，修改后回传并保存到�
     await expect(b.locator('.feedback')).toContainText('已下载 1 个')
     await b.reload()
     await expect(b.locator('.card.choice')).toContainText('跨端问道')
+    async function syncPage(p: Page, text: string) {
+      await button(p, '系统设置').click()
+      await button(p, '立即同步').click()
+      await expect(p.locator('.feedback')).toContainText(text)
+      await button(p, '关闭系统设置').click()
+    }
+    await button(a, '关闭系统设置').click()
+    await a.clock.install()
+    await button(a, '全部项目').click()
+    await a.locator('.project-tile.current [title=删除项目]').click()
+    await expect(a.locator('.hub-content')).toContainText('其他设备')
+    await button(a, '移入回收站').click()
+    await a.reload()
+    await expect(a.locator('.cloud-status')).toHaveText('已连接云存储')
+    const inTrash = () => [...objects.keys()].some((k) => k.endsWith('.trash'))
+    await a.clock.fastForward(45000)
+    expect(inTrash()).toBe(false)
+    await a.clock.fastForward(16000)
+    await expect.poll(inTrash).toBe(true)
+    await expect(a.locator('.cloud-status')).toHaveText('已连接云存储')
+    await syncPage(b, '移入回收站 1 个')
+    await button(b, '全部项目').click()
+    await button(b, '回收站 1').click()
+    await button(b, '恢复').click()
+    await button(b, '关闭项目面板').click()
+    await expect(b.locator('.hub')).toHaveCount(0)
+    await syncPage(b, '已上传 1 个')
+    await syncPage(a, '已下载 1 个')
+    await button(a, '全部项目').click()
+    await a.locator('.project-tile').filter({ hasText: '青云问道' }).locator('[title=删除项目]').click()
+    await button(a, '移入回收站').click()
+    await button(a, '回收站 1').click()
+    await button(a, '永久删除').click()
+    await expect(a.locator('.hub-content')).toContainText('历史快照')
+    await button(a, '确认永久删除').click()
+    await a.reload()
+    await syncPage(a, '永久删除 1 个')
+    await syncPage(b, '永久删除 1 个')
+    await button(b, '全部项目').click()
+    await expect(b.locator('.project-tile')).toHaveCount(1)
+    await expect(button(b, '回收站 0')).toBeVisible()
+    expect([...objects.values()].some((body) => body.includes('跨端问道'))).toBe(false)
   } finally {
     for (const p of pages) await p.close()
   }

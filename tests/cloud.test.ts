@@ -18,6 +18,9 @@ function store() {
     async get(key) {
       return objects.get(key)!
     },
+    async remove(key) {
+      objects.delete(key)
+    },
     async put(key, data) {
       objects.set(key, data)
     },
@@ -196,7 +199,7 @@ test('默认仅在内存保存凭据，配置和错误不回传密钥', async ()
 })
 for (const cos of [true, false])
   test(
-    (cos ? '腾讯云 COS' : '阿里云 OSS') + ' 官方 SDK 发起列举、上传和下载请求（拦截 HTTPS）',
+    (cos ? '腾讯云 COS' : '阿里云 OSS') + ' 官方 SDK 发起列举、上传、下载与删除请求（拦截 HTTPS）',
     async () => {
       nock.disableNetConnect()
       const home = mkdtempSync(join(tmpdir(), 'bk-api-'))
@@ -221,7 +224,7 @@ for (const cos of [true, false])
         scope
           .get('/')
           .query(true)
-          .times(3)
+          .times(4)
           .reply(
             200,
             () =>
@@ -256,6 +259,14 @@ for (const cos of [true, false])
         })
         assert.ok('downloaded' in pull && pull.downloaded === 1, JSON.stringify(scope.pendingMocks()))
         assert.deepEqual(pull.projects[0], project)
+        scope.put(/^\/branchkit\/v1\/history\/.*$/).reply(200, '', { ETag: '"hash"' })
+        scope.delete('/branchkit/v1/' + path).reply(204)
+        const purge = await handler({
+          action: 'sync',
+          binding,
+          payload: { ...empty(), base: pull.base, changes: { [project.id]: 'purge' } },
+        })
+        assert.ok('purged' in purge && purge.purged.length === 1, JSON.stringify(purge))
         scope.done()
       } finally {
         nock.cleanAll()
@@ -395,4 +406,175 @@ test('钥匙串不可用时加密保存失败，不回退到明文，保留原�
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
+})
+
+test('回收站与恢复跨设备同步，永久删除只留版本关系，离线编辑保留副本', async () => {
+  const { bucket, objects } = store()
+  const p = demo(),
+    id = p.id
+  const first = await synchronize(bucket, { ...empty(), projects: [p] })
+  const discard = { projects: [], skip: [id], base: first.base, changes: { [id]: 'trash' as const } }
+  const a = await synchronize(bucket, discard)
+  assert.deepEqual(a.trashed, [p])
+  const b = await synchronize(bucket, { ...empty(), projects: [p], base: first.base })
+  assert.deepEqual(b.projects, [])
+  assert.deepEqual(b.trashed, [p])
+  assert.deepEqual((await synchronize(bucket, empty())).trashed, [p])
+  const restore = await synchronize(bucket, {
+    ...empty(),
+    base: b.base,
+    projects: b.trashed,
+    changes: { [id]: 'restore' },
+  })
+  assert.deepEqual(restore.projects, [p])
+  const back = await synchronize(bucket, { projects: [], skip: [id], base: a.base })
+  assert.deepEqual(back.projects, [p])
+  objects.set('assets/chunks/shared.json', 'picture')
+  objects.set(id + '/readme.json', 'unknown')
+  const purge = { ...empty(), base: back.base, changes: { [id]: 'purge' as const } }
+  const result = await synchronize(bucket, purge)
+  assert.deepEqual(result.purged, [id])
+  assert.equal(objects.get('assets/chunks/shared.json'), 'picture')
+  assert.equal(objects.get(id + '/readme.json'), 'unknown')
+  assert.equal(
+    [...objects.values()].some((v) => v.includes(p.name)),
+    false,
+  )
+  assert.equal(objects.size, 3)
+  assert.deepEqual((await synchronize(bucket, empty())).projects, [])
+  const stale = await synchronize(bucket, { ...empty(), projects: [p], base: first.base })
+  assert.deepEqual(stale.projects, [])
+  assert.equal(stale.uploaded, 0)
+  const offline = { ...p, name: '离线修改' }
+  const input = { ...empty(), projects: [offline], base: first.base }
+  const edited = await synchronize(bucket, input)
+  assert.equal(edited.projects.length, 1)
+  assert.notEqual(edited.projects[0].id, id)
+  assert.match(edited.projects[0].name, /离线修改/)
+  assert.deepEqual((await synchronize(bucket, input)).projects, edited.projects)
+})
+
+test('旧版本无删除指令不删除，过期的永久删除不覆盖较新的云端修改', async () => {
+  const { bucket, objects } = store()
+  const p = demo()
+  const first = await synchronize(bucket, { ...empty(), projects: [p] })
+  const old = await synchronize(bucket, { ...empty(), base: first.base })
+  assert.deepEqual(old.trashed, [p])
+  assert.equal(objects.size, 1)
+  const updated = { ...p, name: '新版本' }
+  await synchronize(bucket, { ...empty(), projects: [updated], base: first.base })
+  const result = await synchronize(bucket, {
+    ...empty(),
+    base: first.base,
+    changes: { [p.id]: 'purge' },
+  })
+  assert.equal(result.blocked, 1)
+  assert.deepEqual(result.projects, [updated])
+  assert.equal(objects.size, 2)
+})
+
+test('连续编辑限制完整快照，历史压缩保留离线分支，删除分支不影响其他项目', async () => {
+  const { bucket, objects } = store()
+  const p = demo()
+  const first = await synchronize(bucket, { ...empty(), projects: [p] })
+  let current = first
+  for (let i = 1; i <= 15; i++) {
+    current = await synchronize(bucket, {
+      ...empty(),
+      projects: [{ ...p, name: '版本' + i }],
+      base: current.base,
+    })
+    assert.ok(objects.size <= 4)
+  }
+  assert.equal([...objects.keys()].filter((k) => k.startsWith(p.id + '/')).length, 3)
+  const pulled = await synchronize(bucket, { ...empty(), projects: [p], base: first.base })
+  assert.equal(pulled.projects[0].name, '版本15')
+  const forked = await synchronize(bucket, {
+    ...empty(),
+    projects: [{ ...p, name: '手稿' }],
+    base: first.base,
+  })
+  assert.equal(forked.projects.length, 2)
+  const [left, right] = forked.projects
+  const removed = await synchronize(bucket, {
+    ...empty(),
+    projects: [left],
+    base: forked.base,
+    changes: { [right.id]: 'purge' },
+  })
+  assert.deepEqual(removed.projects, [left])
+  assert.deepEqual((await synchronize(bucket, empty())).projects, [left])
+})
+
+test('清理中断可重试且不重新上传已删除的项目', async () => {
+  const { bucket, objects } = store()
+  const p = demo()
+  const start = await synchronize(bucket, { ...empty(), projects: [p] })
+  const request = { ...empty(), base: start.base, changes: { [p.id]: 'purge' as const } }
+  await assert.rejects(
+    synchronize(
+      {
+        ...bucket,
+        remove: async () => {
+          throw Error('network')
+        },
+      },
+      request,
+    ),
+    /network/,
+  )
+  assert.deepEqual((await synchronize(bucket, empty())).projects, [])
+  assert.equal((await synchronize(bucket, request)).cleaned, 1)
+  assert.equal((await synchronize(bucket, request)).cleaned, 0)
+  assert.equal(objects.size, 1)
+  assert.ok([...objects.keys()][0].startsWith('history/'))
+})
+
+test('删除权限不足提示 DeleteObject，补充权限后重试清理', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'bk-delete-'))
+  try {
+    const { bucket, objects } = store()
+    const handler = cloud(home, async () => bucket)
+    const config = await handler({ action: 'save', config: cfg })
+    assert.ok('config' in config && config.config)
+    const binding = config.config.target
+    const p = demo()
+    const first = await handler({ action: 'sync', binding, payload: { ...empty(), projects: [p] } })
+    assert.ok('base' in first)
+    const remove = bucket.remove
+    bucket.remove = async () => {
+      throw { statusCode: 403, code: 'AccessDenied', message: cfg.secret }
+    }
+    const req = {
+      action: 'sync',
+      binding,
+      payload: { ...empty(), base: first.base, changes: { [p.id]: 'purge' } },
+    }
+    const error = await handler(req)
+    assert.ok(
+      'error' in error && error.error?.includes('cos:DeleteObject') && !error.error.includes(cfg.secret),
+    )
+    bucket.remove = remove
+    const retry = await handler(req)
+    assert.ok('cleaned' in retry && retry.cleaned === 1)
+    assert.equal(objects.size, 1)
+  } finally {
+    rmSync(home, { force: true, recursive: true })
+  }
+})
+
+test('同时移入回收站和永久删除时收敛为一次删除', async () => {
+  const { bucket, objects } = store()
+  const p = demo()
+  const { base } = await synchronize(bucket, { ...empty(), projects: [p] })
+  const snapshot = await bucket.list()
+  const old = { ...bucket, list: async () => snapshot }
+  await synchronize(old, { projects: [], skip: [p.id], base, changes: { [p.id]: 'trash' } })
+  const purge = { ...empty(), base, changes: { [p.id]: 'purge' as const } }
+  await synchronize(old, purge)
+  const result = await synchronize(bucket, purge)
+  assert.deepEqual(result.projects, [])
+  assert.deepEqual(result.trashed, [])
+  assert.deepEqual(result.purged, [p.id])
+  assert.equal(objects.size, 1)
 })

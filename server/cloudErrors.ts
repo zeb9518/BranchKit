@@ -1,5 +1,5 @@
 import type { Bucket } from './revisions.ts'
-type CloudAction = 'init' | 'list' | 'get' | 'put' | 'local' | 'sync'
+type CloudAction = 'init' | 'list' | 'get' | 'put' | 'remove' | 'local' | 'sync'
 type CloudTarget = { provider: 'cos' | 'oss'; prefix: string }
 
 const steps = {
@@ -7,6 +7,7 @@ const steps = {
   list: '列举同步目录',
   get: '下载项目或素材',
   put: '上传项目或素材',
+  remove: '清理云端项目版本',
   local: '保存本机配置',
   sync: '校验项目或素材版本',
 }
@@ -42,6 +43,7 @@ const internal: Record<string, string> = {
   'invalid history': '云端版本关系异常，请检查历史版本。',
   'ambiguous history': '云端出现重复分支标识，请检查历史版本。',
   'incomplete history': '云端项目历史缺少中间版本，请检查存储桶的生命周期规则或历史备份。',
+  'missing delete': '当前存储服务不支持删除，请检查 DeleteObject 权限。',
   'missing base': '云端缺少本机上次同步使用的版本，请确认同步目录或恢复历史文件。',
   'corrupt version': '下载的项目与原版本不一致，已停止合并。请检查云端文件。',
   'invalid pagination': '云端未返回有效分页标记，请稍后重试。',
@@ -69,7 +71,9 @@ export function explainFailure(err: unknown, step: CloudAction, c?: CloudTarget)
         ? 'GetObject'
         : step === 'put'
           ? 'PutObject'
-          : ''
+          : step === 'remove'
+            ? 'DeleteObject'
+            : ''
   const detail = [api, http && 'HTTP ' + http, code].filter(Boolean).join(' / ')
   let hint = code ? reasons[code] : ''
   if (!hint && typeof e.message === 'string' && Object.hasOwn(internal, e.message))
@@ -98,6 +102,7 @@ export async function checkedBucket(c: CloudTarget, open: () => Promise<Bucket>)
   return {
     list: () => checked('list', c, () => b.list()),
     get: (key) => checked('get', c, () => b.get(key)),
+    remove: b.remove && ((key) => checked('remove', c, () => b.remove!(key))),
     put: (key, data) => checked('put', c, () => b.put(key, data)),
   }
 }
