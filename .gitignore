@@ -5,8 +5,18 @@ dist/
 test-results/
 playwright-report/
 
-# Local encrypted cloud configuration
+# Local credentials, optional player code, private projects and exports
 /.branchkit-local/
-
-# Rebuilt by pnpm wenxian
-/games/wenxian/release/
+/local/
+/games/
+/projects/
+/exports/
+/docs/projects/
+/reference/
+*.branchkit.json
+*.branchkit-assets.json
+*.production.zip
+*.doubridge.zip
+/*.command
+/*.html
+!/index.html

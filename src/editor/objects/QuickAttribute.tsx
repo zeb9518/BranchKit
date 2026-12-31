@@ -112,11 +112,11 @@ export function QuickAttribute({ p, apply, owner, cancel, query, standalone }: P
 export function AddAttribute({
   p,
   apply,
-  choice = false,
+  choice,
 }: {
   p: Project
   apply: Props['apply']
-  choice?: boolean
+  choice?: '添加条件' | '添加效果'
 }) {
   const [editing, show] = useState(false)
   return editing ? (
@@ -124,7 +124,7 @@ export function AddAttribute({
   ) : (
     <button className={choice ? 'add-condition' : 'secondary wide'} onClick={() => show(true)}>
       <Plus size={15} />
-      {choice ? '添加条件' : '添加变量'}
+      {choice ?? '添加变量'}
     </button>
   )
 }

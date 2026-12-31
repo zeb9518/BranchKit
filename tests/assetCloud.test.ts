@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { assetChunk, syncWorkspace } from '../server/cloudAssets.ts'
 import { chunkSize, type Manifest } from '../src/assets/manifest.ts'
-import { demo, type Project } from '../src/domain/graph.ts'
+import { demo } from './fixture.ts'
+import { type Project } from '../src/domain/graph.ts'
 import type { Bucket } from '../server/revisions.ts'
 
 function fixture() {

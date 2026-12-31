@@ -37,7 +37,7 @@ export async function transferAssets<T extends Transfer>(
   const local: Manifest = []
   const pictures = new Map<string, Picture>()
   for (const lib of snapshot.items) {
-    if (lib.id === builtIn.id) continue
+    if (lib.id === builtIn?.id) continue
     const images: Manifest[number]['images'] = []
     for (const img of lib.images) {
       if (img.kind === 'atlas') throw Error('自定义素材类型不受支持。')

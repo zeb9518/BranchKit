@@ -1,9 +1,10 @@
+import { existsSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { bridge } from './server/bridge.ts'
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react(), bridge()],
-  build: { rollupOptions: { input: ['index.html', 'wenxian.html'] } },
+  publicDir: command === 'serve' && existsSync('local/public') ? 'local/public' : 'public',
   server: {
     watch: { ignored: ['**/.branchkit-local/**'] },
     fs: {
@@ -18,4 +19,4 @@ export default defineConfig({
       ],
     },
   },
-})
+}))

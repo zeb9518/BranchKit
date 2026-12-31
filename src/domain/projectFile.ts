@@ -1,3 +1,4 @@
+import { effectOps } from './effects.ts'
 import { objectProblem } from './objects.ts'
 import { operators } from './conditions.ts'
 import { z } from 'zod'
@@ -43,6 +44,9 @@ const rule = z.strictObject({ variable: id, op: z.enum(operators), value: z.numb
 const group = z.strictObject({ match: z.enum(['all', 'any']), rules: z.array(rule).min(1) })
 const unmet = z.enum(['disable', 'hide'])
 export const choiceCondition = z.union([rule.extend({ unmet }), group.extend({ unmet })]).optional()
+export const choiceEffects = z
+  .array(z.strictObject({ variable: id, op: z.enum(effectOps), value: z.number() }))
+  .optional()
 const port = z.strictObject({
   ...eventFields,
   action: z.number().int().min(0).max(255).optional(),
@@ -53,8 +57,20 @@ const port = z.strictObject({
   to: id.optional(),
   probability,
   condition: choiceCondition,
+  effects: choiceEffects,
 })
 export const extras = {
+  setup: z
+    .strictObject({
+      mode: z.enum(['draw', 'draft', 'points']),
+      count: z.number().int().min(1).max(100),
+      pool: z.number().int().min(1).max(100).optional(),
+      items: z
+        .array(z.strictObject({ label: z.string(), effects: choiceEffects.unwrap() }))
+        .min(1)
+        .max(100),
+    })
+    .optional(),
   condition: group.optional(),
   timing: z
     .union([
@@ -104,7 +120,7 @@ const note = z.strictObject({
 })
 export const projectSchema = z
   .strictObject({
-    player: z.literal('wenxian').optional(),
+    player: id.optional(),
     libraries: z.array(id).max(256).optional(),
     id,
     name: z.string().trim().min(1).max(32),
@@ -124,7 +140,17 @@ export const projectSchema = z
     const problem = objectProblem(p)
     if (problem) fail(problem)
     if (p.nodes.filter((n) => n.kind === 'start').length !== 1) fail('需要一个开始节点')
+    const variables = new Set(p.variables.map((v) => v.id))
     for (const n of p.nodes) {
+      if (n.setup && (n.kind !== 'story' || !p.player)) fail('互动设置仅适用于互动剧情')
+      if (n.setup?.items.some((item) => item.effects.some((e) => !variables.has(e.variable))))
+        fail('候选项缺少属性')
+      for (const port of n.ports) {
+        if (!port.effects) continue
+        if (n.kind !== 'choice') fail('仅选项分支可以设置执行效果')
+        if (port.effects.some((e) => !variables.has(e.variable)))
+          fail('「' + port.label + '」的执行效果引用了不存在的属性')
+      }
       if (n.timeout && (n.kind !== 'choice' || !n.ports.some((o) => o.id === n.timeout!.portId)))
         fail('限时选择需要有效的默认选项')
       if (n.condition && n.kind !== 'condition') fail('仅条件判断节点支持节点级条件组合')
@@ -144,7 +170,7 @@ export const projectSchema = z
       )
         fail('出口数量错误：' + n.title)
       if (n.kind === 'condition' && !operators.some((op) => op === n.op)) fail('判断运算符无效')
-      if (n.kind === 'effect' && !['+=', '-=', '='].includes(n.op)) fail('赋值运算符无效')
+      if (n.kind === 'effect' && !effectOps.some((op) => op === n.op)) fail('赋值运算符无效')
     }
   })
 export const fileSchema = z.strictObject({

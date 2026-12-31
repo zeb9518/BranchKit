@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { readFile } from 'node:fs/promises'
 import { unzipSync, strFromU8 } from 'fflate'
-import { demo } from '../src/domain/graph'
+import { demo } from './fixture.ts'
 import { toFile } from '../src/domain/projectFile'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 test('项目面板可备份、导入副本、删除所有项目、恢复、永久删除', async ({ page }) => {
@@ -13,9 +13,9 @@ test('项目面板可备份、导入副本、删除所有项目、恢复、永�
   await page.locator('.format').first().click()
   const path = await (await download).path()
   await button(page, '返回项目列表').click()
-  await expect(page.locator('.project-tile.current')).toContainText('青云问道')
+  await expect(page.locator('.project-tile.current')).toContainText('测试项目甲')
   await page.locator('input[type=file]').setInputFiles(path)
-  await expect(page.locator('.project-btn')).toHaveText('青云问道 (2)')
+  await expect(page.locator('.project-btn')).toHaveText('测试项目甲 (2)')
   await button(page, '全部项目').click()
   for (let i = 3; i > 0; i--) {
     await expect(page.locator('.project-tile')).toHaveCount(i)
@@ -59,15 +59,15 @@ test('分区、下拉选择、提前结局和持久化', async ({ page }) => {
   await button(page, '关闭').click()
   await page.locator('.library-item').filter({ hasText: '随机分支' }).click()
   await page.locator('.target-line button').first().click()
-  await page.getByRole('combobox').fill('散修')
+  await page.getByRole('combobox').fill('第二结')
   await page.keyboard.press('Enter')
-  await expect(page.locator('.target-line button').first()).toContainText('散修之路')
+  await expect(page.locator('.target-line button').first()).toContainText('第二结局')
 })
 test('手机切换尺寸保留进度，点按到达结局，可重新开始', async ({ page }) => {
   await page.goto('/')
   await button(page, '手机预览').click()
   const canvas = page.frameLocator('iframe').locator('canvas')
-  await expect(canvas).toHaveAttribute('aria-label', /山门抉择/)
+  await expect(canvas).toHaveAttribute('aria-label', /选择路径/)
   const tap = async (offset: number) => {
     await page.locator('iframe').evaluate(
       (el) =>
@@ -85,18 +85,18 @@ test('手机切换尺寸保留进度，点按到达结局，可重新开始', as
   }
   await expect(page.locator('.hub')).toHaveCount(0)
   await tap(0.25)
-  await expect(canvas).toHaveAttribute('aria-label', /故人引荐/)
+  await expect(canvas).toHaveAttribute('aria-label', /流程分支/)
   await button(page, 'Android').click()
   await expect(canvas).toHaveAttribute('width', '360')
-  await expect(canvas).toHaveAttribute('aria-label', /故人引荐/)
+  await expect(canvas).toHaveAttribute('aria-label', /流程分支/)
   await tap(0.11)
-  await expect(canvas).toHaveAttribute('aria-label', /拜入仙门/)
+  await expect(canvas).toHaveAttribute('aria-label', /第一结局/)
   await tap(0.11)
-  await expect(canvas).toHaveAttribute('aria-label', /山门抉择/)
+  await expect(canvas).toHaveAttribute('aria-label', /选择路径/)
   await tap(0.11)
-  await expect(canvas).toHaveAttribute('aria-label', /散修之路/)
+  await expect(canvas).toHaveAttribute('aria-label', /第二结局/)
   await button(page, '重新试玩').click()
-  await expect(canvas).toHaveAttribute('aria-label', /山门抉择/)
+  await expect(canvas).toHaveAttribute('aria-label', /选择路径/)
 })
 test('长对白和多选项可以翻到最后一个出口', async ({ page }) => {
   const p = demo()
@@ -302,7 +302,11 @@ test('双端同步编辑、回收站、恢复和永久删除，刷新可继续�
     await syncPage(b, '已上传 1 个')
     await syncPage(a, '已下载 1 个')
     await button(a, '全部项目').click()
-    await a.locator('.project-tile').filter({ hasText: '青云问道' }).locator('[title=删除项目]').click()
+    await a
+      .locator('.project-tile')
+      .filter({ hasText: '测试项目甲' })
+      .locator('[title=删除项目]')
+      .click()
     await button(a, '移入回收站').click()
     await button(a, '回收站 1').click()
     await button(a, '永久删除').click()
@@ -422,19 +426,19 @@ test('腾讯云默认域名自动填入桶名与地域，404 提示可直接修�
   expect(calls).toEqual(['test-1250000000 ap-guangzhou', 'test-1250000000 ap-beijing'])
 })
 
-test('人生分区示例移至操作指南，每次创建独立副本', async ({ page }) => {
-  await page.goto('/')
-  await button(page, '全部项目').click()
-  await expect(page.locator('.hub-toolbar')).not.toContainText('人生分区示例')
-  await button(page, '关闭项目面板').click()
-  await button(page, '操作指南').click()
-  await button(page, '从人生分区示例新建项目').click()
-  await expect(page.locator('.project-btn')).toHaveText('人生选择器 (2)')
-  await button(page, '展开全部').click()
-  await expect(page.locator('.stage-label')).toHaveCount(2)
-  await expect(page.locator('.branch.risk')).toContainText('15%')
-  await button(page, '全部项目').click()
-  await expect(page.locator('.project-tile')).toHaveCount(3)
+test.describe('首次使用', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+  test('没有预装作品，手动创建的项目刷新后保留', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.locator('.hub-empty')).toContainText('还没有项目')
+    await button(page, '新建项目').click()
+    await page.getByLabel('项目名称').fill('第一个项目')
+    await page.locator('.hub-content .primary').click()
+    await expect(page.locator('.project-btn')).toHaveText('第一个项目')
+    await page.reload()
+    await button(page, '全部项目').click()
+    await expect(page.locator('.project-tile')).toHaveCount(1)
+  })
 })
 
 test('自动同步在最后一次修改 1 分钟后只执行一次，刷新保留进度，手动同步取消等待', async ({ page }) => {
@@ -516,10 +520,10 @@ test('设置里的 MCP 指南能核对当前项目、复制跨仓库命令，并
   await expect(button(page, '复制安装命令')).toHaveCount(0)
   await button(page, '复制检查命令').click()
   expect(await copied()).toBe('codex mcp get branchkit')
-  await expect(guide).toContainText('青云问道 · 7 个节点')
-  await expect(guide).not.toContainText('branchkit-cultivation')
+  await expect(guide).toContainText('测试项目甲 · 7 个节点')
+  await expect(guide).not.toContainText('fixture-basic')
   await button(page, '复制验证指令').click()
-  expect(await copied()).toMatch(/branchkit_list.*branchkit-cultivation/)
+  expect(await copied()).toMatch(/branchkit_list.*fixture-basic/)
   await button(page, '跨仓库使用').click()
   await button(page, '复制安装命令').click()
   expect(await copied()).toBe(

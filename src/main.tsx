@@ -1,3 +1,4 @@
+import { extension } from './player/extension'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ReactFlowProvider } from '@xyflow/react'
@@ -39,12 +40,9 @@ function Workspace() {
   )
 }
 async function openWorkspace() {
-  void loadCatalog()
-  if (new URLSearchParams(location.search).get('story') === 'wenxian') {
-    const { openCampaign } = await import('./wenxian/open')
-    openCampaign()
-    history.replaceState(null, '', location.pathname)
-  }
+  void loadCatalog(extension)
+  const story = new URLSearchParams(location.search).get('story')
+  if (story && extension?.open(story)) history.replaceState(null, '', location.pathname)
   createRoot(document.getElementById('root')!).render(<Workspace />)
 }
 void openWorkspace()

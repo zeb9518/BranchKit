@@ -1,8 +1,9 @@
+import { effectsLabel } from '../domain/effects.ts'
 import { qualifiedVariables } from '../domain/objects.ts'
 import { ArrowLeft, ArrowRight, ArrowUpLeft, Pencil } from 'lucide-react'
 import { labels, type Block, type Project } from '../domain/graph'
 import { useMemo } from 'react'
-import { sampleOutcomes } from '../wenxian/review'
+import { playerFor } from '../player/extension'
 import { conditionLabel, nodeCondition } from '../domain/conditions'
 import { dialogueLines } from './Cards'
 import type { Neighbors, Route } from './links'
@@ -24,10 +25,7 @@ export function RouteReview({
   edit: () => void
 }) {
   const variables = qualifiedVariables(project)
-  const samples = useMemo(
-    () => (project.player ? sampleOutcomes(node) : undefined),
-    [node, project.player],
-  )
+  const samples = useMemo(() => playerFor(project)?.sampleOutcomes(node), [node, project])
   function list(rows: Route[], incoming: boolean) {
     if (!rows.length) return null
     const Icon = incoming ? ArrowLeft : ArrowRight
@@ -45,6 +43,7 @@ export function RouteReview({
           const fallback = from.kind === 'event' && from.ports.at(-1)?.id === port.id
           const meta = [
             rule,
+            port.effects?.length ? effectsLabel(port.effects, variables) : '',
             from.kind === 'event' && (fallback ? '兜底' : '权重 ' + (port.weight ?? 1)),
             port.cooldown ? '冷却 ' + port.cooldown : '',
             port.probability !== undefined && port.probability + '%',

@@ -1,3 +1,5 @@
+import { SetupEditor } from './SetupEditor'
+import { Assignment, OptionEffects } from './OptionEffects'
 import { applyDefinition, type Definition } from '../domain/objects'
 import { AddAttribute } from './objects/QuickAttribute'
 import { OptionCondition } from './OptionCondition'
@@ -24,10 +26,8 @@ import { TargetPicker } from './TargetPicker'
 import { Badge } from '../shared/NodeBadge'
 import { block, uid, isMulti, labels, validate, type Project, type Block } from '../domain/graph'
 import { useStudio } from '../workspace/store'
-import { places } from '../wenxian/world'
-import { roster } from '../wenxian/atlas'
+import { playerFor } from '../player/extension'
 import { NodeMedia } from '../assets/AssetLibrary'
-import { InkField } from './InkField'
 
 export function Panel({
   title,
@@ -66,6 +66,9 @@ export function Inspector({
   addSide: (port: string) => void
   incoming?: string[]
 }) {
+  const adapter = playerFor(p)
+  const painted = adapter?.illustrated(p)
+  const scenes = adapter?.sceneList(p) ?? {}
   const variables = p.variables
   const chances = n.kind === 'random' ? distribution(n.ports) : undefined
   const edit = useStudio((s) => s.edit)
@@ -103,7 +106,7 @@ export function Inspector({
           onChange={(e) => patch((m) => (m.title = e.target.value), 'title')}
         />
       </label>
-      {['choice', 'end', 'story'].includes(n.kind) && !(p.player && n.kind !== 'end') && (
+      {['choice', 'end', 'story'].includes(n.kind) && !(adapter && n.kind !== 'end') && !n.setup && (
         <label>
           {n.kind === 'choice' ? '问题' : '内容'}
           <textarea
@@ -114,9 +117,37 @@ export function Inspector({
           />
         </label>
       )}
-      {p.player && ['choice', 'story'].includes(n.kind) && (
+      {adapter?.interactive(p) && n.kind === 'story' && (
+        <SetupEditor
+          p={p}
+          setup={n.setup}
+          change={(next, key, addition) =>
+            patch(
+              (m) => {
+                if (next) {
+                  m.setup = next
+                  m.timing = { mode: 'manual' }
+                } else delete m.setup
+              },
+              key && 'setup' + key,
+              addition,
+            )
+          }
+        />
+      )}
+      {n.setup && (
+        <label>
+          说明
+          <textarea
+            rows={3}
+            value={n.text}
+            onChange={(e) => patch((m) => (m.text = e.target.value), 'text')}
+          />
+        </label>
+      )}
+      {adapter && !n.setup && ['choice', 'story'].includes(n.kind) && (
         <>
-          <InkField
+          <adapter.Field
             n={n}
             value={n.text}
             label="对白 · 每行一句"
@@ -128,9 +159,13 @@ export function Inspector({
               })
             }
           />
-          <small>换行翻页。用「我：」「旁白：」或角色名切换说话人。</small>
+          <small>
+            {painted
+              ? '点人物可查看该角色的第一句建议。完整对白保留在本场回顾。'
+              : '换行翻页。用「我：」「旁白：」或角色名切换说话人。'}
+          </small>
           <label>
-            当前任务
+            {painted ? '人物上方的旁白' : '当前任务'}
             <input
               value={n.objective ?? ''}
               maxLength={80}
@@ -140,14 +175,14 @@ export function Inspector({
           <label>
             默认说话人
             <input
-              list="wenxian-speakers"
+              list="project-speakers"
               value={n.speaker ?? ''}
               maxLength={40}
               onChange={(e) => patch((m) => (m.speaker = e.target.value), 'speaker')}
             />
           </label>
-          <datalist id="wenxian-speakers">
-            {['旁白', '我', ...roster.map((r) => r.name)].map((name) => (
+          <datalist id="project-speakers">
+            {[...new Set(['旁白', '我', ...adapter.castList(p, n).map((r) => r.name)])].map((name) => (
               <option key={name}>{name}</option>
             ))}
           </datalist>
@@ -155,8 +190,8 @@ export function Inspector({
             场景
             <Select
               label="场景"
-              value={n.visual ?? 'village'}
-              options={Object.entries(places).map(([value, label]) => ({ value, label }))}
+              value={adapter.sceneId(n, scenes)}
+              options={Object.entries(scenes).map(([value, label]) => ({ value, label }))}
               change={(v) =>
                 patch((m) => {
                   m.visual = v
@@ -199,7 +234,7 @@ export function Inspector({
           符合条件的事件按相对权重抽取。冷却按再次进入本节点的次数计算。全部不可用时走最后的兜底出口。
         </div>
       )}
-      {n.kind === 'story' && <StoryTiming node={n} patch={patch} />}
+      {!n.setup && n.kind === 'story' && <StoryTiming node={n} patch={patch} archiveAuto={painted} />}
       {n.kind === 'condition' && (
         <div className="node-condition">
           {variables.length ? (
@@ -252,22 +287,16 @@ export function Inspector({
           <label>
             赋值方式
             <div className="row">
-              <Select
-                label="赋值方式"
-                value={n.op}
-                options={[
-                  ['+=', '增加'],
-                  ['-=', '减少'],
-                  ['=', '设为'],
-                ].map(([op, hint]) => ({ value: op, label: op, hint }))}
-                change={(op) => patch((m) => (m.op = op))}
-              />
-              <input
-                type="number"
+              <Assignment
                 key={n.id}
-                defaultValue={n.value}
-                onChange={(e) => patch((m) => (m.value = Number(e.target.value) || 0), 'value')}
-                onBlur={(e) => (e.target.value = String(n.value))}
+                op={n.op}
+                value={n.value}
+                change={(fields) =>
+                  patch(
+                    (m) => Object.assign(m, fields),
+                    fields.value !== undefined ? 'value' : undefined,
+                  )
+                }
               />
             </div>
           </label>
@@ -372,10 +401,13 @@ export function Inspector({
                     </label>
                   </div>
                 ))}
-              {p.player && n.kind === 'choice' && (
+              {adapter && n.kind === 'choice' && (
                 <details className="brief">
                   <summary>选择后的对白</summary>
-                  <InkField
+                  {painted && (
+                    <small>填写「角色名：一句回应」。按路线显示第一句，其余内容可在回顾查看。</small>
+                  )}
+                  <adapter.Field
                     n={n}
                     label="回应"
                     value={o.reply ?? ''}
@@ -383,7 +415,7 @@ export function Inspector({
                     update={(v) => patch((m) => (m.ports[i].reply = v), 'reply' + i)}
                   />
                   {o.action !== undefined && (
-                    <InkField
+                    <adapter.Field
                       n={n}
                       label="失手时"
                       value={o.failure ?? ''}
@@ -410,6 +442,22 @@ export function Inspector({
                       )
                     }
                   />
+                  {n.kind === 'choice' && (
+                    <OptionEffects
+                      p={p}
+                      effects={o.effects}
+                      change={(next, editingIndex, addition) =>
+                        patch(
+                          (m) => {
+                            if (next.length) m.ports[i].effects = next
+                            else delete m.ports[i].effects
+                          },
+                          editingIndex !== undefined ? o.id + 'effect' + editingIndex : undefined,
+                          addition,
+                        )
+                      }
+                    />
+                  )}
                   {n.kind === 'choice' && o.to && (
                     <button
                       className="create-side"

@@ -1,3 +1,5 @@
+import { setupNames } from '../domain/setup.ts'
+import { effectsLabel } from '../domain/effects.ts'
 import { qualifiedVariables } from '../domain/objects.ts'
 import { conditionLabel, nodeCondition } from '../domain/conditions.ts'
 import { distribution, formatPercent, timeoutPort } from '../domain/branches.ts'
@@ -59,7 +61,16 @@ export function script(p: Project) {
     if (n.objective) lines.push('当前任务 · ' + n.objective)
     if (n.kind === 'loop') lines.push('最多进入循环体 ' + n.value + ' 次，之后走第二个出口。')
     if (n.text) lines.push((n.speaker ? n.speaker + '：' : '') + n.text)
-    if (n.kind === 'story') lines.push('推进 · ' + timingLabel(n))
+    if (n.setup) {
+      lines.push(
+        setupNames[n.setup.mode] +
+          ' · ' +
+          n.setup.count +
+          (n.setup.pool ? '（随机展示 ' + n.setup.pool + ' 项）' : ''),
+      )
+      for (const item of n.setup.items)
+        lines.push('- ' + item.label + ' · ' + effectsLabel(item.effects, variables))
+    } else if (n.kind === 'story') lines.push('推进 · ' + timingLabel(n))
     if (n.timeout)
       lines.push(
         '限时选择 · ' +
@@ -89,6 +100,7 @@ export function script(p: Project) {
               (o.condition.unmet === 'hide' ? '隐藏' : '置灰') +
               '）'
             : '') +
+          (o.effects?.length ? '（效果 ' + effectsLabel(o.effects, variables) + '）' : '') +
           (n.kind === 'event'
             ? i === n.ports.length - 1
               ? '（兜底）'

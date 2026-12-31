@@ -54,9 +54,9 @@ export function AssetLibrary({ close, node }: { close: () => void; node?: Block 
   const { items, ready, error } = useCatalog()
   const { active, projects, trash, linkLibrary, edit } = useStudio()
   const p = projects.find((q) => q.id === active)
-  const [key, pick] = useState(items.find((c) => p && bound(p, c.id))?.id ?? builtIn.id)
-  const lib = items.find((c) => c.id === key) ?? builtIn
-  const builtin = lib.id === builtIn.id
+  const [key, pick] = useState(items.find((c) => p && bound(p, c.id))?.id ?? items[0]?.id)
+  const lib = items.find((c) => c.id === key) ?? items[0] ?? { id: '', name: '', images: [] }
+  const builtin = lib === builtIn
   const [mode, show] = useState<'browse' | 'bind' | 'new' | 'rename'>('browse')
   const [name, rename] = useState('')
   const [search, filter] = useState('')
@@ -250,6 +250,8 @@ export function AssetLibrary({ close, node }: { close: () => void; node?: Block 
                   {mode === 'new' ? '创建并选择项目' : '保存名称'}
                 </button>
               </form>
+            ) : !lib.id ? (
+              <p>还没有素材库。新建素材库或恢复备份，即可绑定项目、导入图片。</p>
             ) : mode === 'bind' ? (
               <>
                 <h3>{lib.name} · 绑定项目</h3>
@@ -307,7 +309,7 @@ export function AssetLibrary({ close, node }: { close: () => void; node?: Block 
                     应用到当前节点
                   </button>
                 )}
-                {detail.kind === 'atlas' && <p>可在水墨项目的「素材图集」中逐句选择人物姿态。</p>}
+                {detail.kind === 'atlas' && <p>可在项目的「素材图集」中逐句选择人物姿态。</p>}
                 {!builtin && (
                   <button
                     className="secondary"

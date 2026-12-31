@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { demo, initial, block, validate } from '../src/domain/graph.ts'
+import { demo } from './fixture.ts'
+import { initial, block, validate } from '../src/domain/graph.ts'
 import { addSideStory, incomingRoutes } from '../src/domain/routes.ts'
 import { toScene, duration } from '../src/player/playback.ts'
 import { toFile, parseFile } from '../src/domain/projectFile.ts'

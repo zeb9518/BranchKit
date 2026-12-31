@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, demo, initial, validate } from '../src/domain/graph.ts'
+import { demo } from './fixture.ts'
+import { advance, initial, validate } from '../src/domain/graph.ts'
 import { distribution, randomPort, removePort } from '../src/domain/branches.ts'
 import { parseFile, playable, toFile } from '../src/domain/projectFile.ts'
 import { script } from '../src/export/handoff.ts'
@@ -55,9 +56,9 @@ test('超时沿指定出口继续执行条件与变量，手动选择优先，�
   assert.throws(() => advance(p, choice, null))
   n.timeout = { seconds: 5, portId: n.ports[2].id }
   const loaded = parseFile(toFile(p))
-  assert.match(script(loaded), /5 秒.*独自下山修行/)
+  assert.match(script(loaded), /5 秒.*修改数值/)
   const trace = toScene(loaded, choice, null)
-  assert.match(trace[0].note, /超时.*下山/)
+  assert.match(trace[0].note, /超时.*修改数值/)
   assert.equal(trace.at(-1)?.values[p.variables[0].id], 60)
   assert.equal(advance(loaded, choice, n.ports[0].id).id, n.ports[0].to)
   removePort(n, 2)

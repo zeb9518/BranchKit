@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { id, parseFile, projectSchema, toFile, freeName } from '../src/domain/projectFile.ts'
-import { example, type Project } from '../src/domain/graph.ts'
+import type { Project } from '../src/domain/graph.ts'
 import { hash, readHistory, type Revision } from './history.ts'
 export interface Bucket {
   list: () => Promise<string[]>
@@ -8,6 +8,11 @@ export interface Bucket {
   put: (key: string, data: string) => Promise<void>
   remove?: (key: string) => Promise<void>
 }
+// Recognize untouched starter workspaces from older versions without shipping their contents.
+const legacyDefaults = new Set([
+  '85371e67b87b2da6488662e9c05afe8864d16abeee86457ea40e7e05f623e7e0',
+  'e83909000d6fa3ea3fba0ba51c05252ebdfffc90f820114857dff33540e96fa4',
+])
 const digest = (p: Project) => hash(JSON.stringify(toFile(p)))
 const hex = z.string().regex(/^[a-f0-9]{64}$/)
 const baseSchema = z.record(id, z.strictObject({ origin: id, rev: hex, digest: hex }))
@@ -83,11 +88,7 @@ export async function synchronize(bucket: Bucket, request: Request) {
     )
       continue
     if (!last && head) {
-      if (
-        (p.id === 'branchkit-life' || p.id === 'branchkit-cultivation') &&
-        digest(example(p.id === 'branchkit-life')) === digest(p)
-      )
-        continue
+      if (legacyDefaults.has(digest(p))) continue
       if (head.kind === 'json' && digest(await load(head)) === digest(p)) continue
     }
     if (head && head.kind !== 'json' && !restore) {

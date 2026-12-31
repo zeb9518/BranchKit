@@ -72,8 +72,13 @@ export function Select({
     if (!rect) return
     const list = pop.current!
     const outside = (e: Event) => {
-      if (!list.contains(e.target as Node) && !trigger.current?.contains(e.target as Node))
-        open(undefined)
+      if (list.contains(e.target as Node) || trigger.current?.contains(e.target as Node)) return
+      // A pending scroll event may arrive after the trigger was already measured.
+      if (e.type === 'scroll') {
+        const current = trigger.current?.getBoundingClientRect()
+        if (current?.top === rect.top && current.left === rect.left) return
+      }
+      open(undefined)
     }
     const resize = () => open(undefined)
     list.querySelector<HTMLElement>('input,[role=listbox]')?.focus({ preventScroll: true })

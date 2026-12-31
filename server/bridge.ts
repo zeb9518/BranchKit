@@ -4,23 +4,30 @@ import { cloud } from './cloud.ts'
 import type { Plugin } from 'vite'
 import { library } from './library.ts'
 import { projectSchema } from '../src/domain/projectFile.ts'
-import { inkTemplate } from './wenxian/template.ts'
+import { loadExtension, type PlayerExtension } from './extension.ts'
 import { bundle } from './runtime.ts'
 import { z } from 'zod'
 export function bridge(): Plugin {
   const id = 'virtual:branchkit-canvas'
   let root = ''
+  let player: PlayerExtension | undefined
   return {
     name: 'branchkit-local',
-    configResolved(config) {
+    async configResolved(config) {
       root = config.root
+      if (config.command === 'serve') player = await loadExtension(root)
     },
     resolveId(name) {
-      if ([id, 'virtual:branchkit-ink'].includes(name)) return '\0' + name
+      if ([id, 'virtual:branchkit-extension', 'virtual:branchkit-player'].includes(name))
+        return '\0' + name
     },
     load(name) {
-      if (name === '\0virtual:branchkit-ink')
-        return 'export default ' + JSON.stringify(inkTemplate(root, (f) => this.addWatchFile(f)))
+      if (name === '\0virtual:branchkit-extension')
+        return player ? 'export { default } from "/local/editor.ts"' : 'export default undefined'
+      if (name === '\0virtual:branchkit-player')
+        return (
+          'export default ' + JSON.stringify(player?.template(root, (f) => this.addWatchFile(f)) ?? '')
+        )
       if (name === '\0' + id) {
         this.addWatchFile(root + '/src/player/canvas.ts')
         this.addWatchFile(root + '/src/domain/graph.ts')

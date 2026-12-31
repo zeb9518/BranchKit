@@ -2,7 +2,8 @@ import { pathToFileURL } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { demo, type Project } from '../src/domain/graph'
+import { demo } from './fixture.ts'
+import { type Project } from '../src/domain/graph.ts'
 import { toFile } from '../src/domain/projectFile'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -14,7 +15,7 @@ async function open(page: Page, p: Project) {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(toFile(p))),
   })
-  await expect(page.locator('.project-btn')).toHaveText('青云问道 (2)')
+  await expect(page.locator('.project-btn')).toHaveText('测试项目甲 (2)')
 }
 
 test('随机分支可以设置百分比，自动补足、校验、均分与刷新持久化', async ({ page }) => {
@@ -38,8 +39,8 @@ test('随机分支可以设置百分比，自动补足、校验、均分与刷�
   await expect(branch.locator('.branch-info')).toHaveText(['0%', '0%', '100%'])
   await button(page, '运行测试').click()
   await button(page, '开始试玩').click()
-  await expect(page.locator('.timeline')).toContainText('潜心修炼')
-  await expect(page.locator('.type-label')).toContainText('散修之路')
+  await expect(page.locator('.timeline')).toContainText('增加数值')
+  await expect(page.locator('.type-label')).toContainText('第二结局')
 })
 
 test('限时选择可指定默认项，暂停后按剩余秒数继续，玩家主动选择取消超时', async ({ page }) => {
@@ -49,12 +50,12 @@ test('限时选择可指定默认项，暂停后按剩余秒数继续，玩家�
   await page.getByRole('switch', { name: '限时选择' }).click()
   await page.getByLabel('时限（秒）').fill('6')
   await button(page, '超时默认选项').click()
-  await page.getByRole('option', { name: /独自下山修行/ }).click()
+  await page.getByRole('option', { name: /修改数值/ }).click()
   await page.reload()
   await expect(page.locator('.card.choice .branch-info')).toHaveText('6s 默认')
   await button(page, '运行测试').click()
   await button(page, '开始试玩').click()
-  await expect(page.locator('.choice-countdown')).toContainText('独自下山修行')
+  await expect(page.locator('.choice-countdown')).toContainText('修改数值')
   await page.clock.fastForward(2300)
   await expect(page.getByRole('timer')).toHaveText('4 秒')
   await button(page, '暂停计时').click()
@@ -62,13 +63,13 @@ test('限时选择可指定默认项，暂停后按剩余秒数继续，玩家�
   await expect(page.getByRole('timer')).toHaveText('4 秒')
   await button(page, '继续计时').click()
   await page.clock.fastForward(4000)
-  await expect(page.locator('.timeline')).toContainText('超时 · 独自下山修行')
+  await expect(page.locator('.timeline')).toContainText('超时 · 修改数值')
   await expect(page.locator('.value').first()).toContainText('60')
   await button(page, '重新开始').click()
   await button(page, '开始试玩').click()
-  await button(page, '出示引荐信').click()
+  await button(page, '进入剧情').click()
   await page.clock.fastForward(12000)
-  await expect(page.locator('.type-label')).toContainText('拜入仙门')
+  await expect(page.locator('.type-label')).toContainText('第一结局')
   await expect(page.locator('.timeline')).not.toContainText('超时')
 })
 
@@ -88,13 +89,13 @@ test('手机预览长问题显示选项才计时，切换设备不重置，超�
     if ((await canvas.getAttribute('aria-label'))?.includes('超时选择')) break
     await canvas.dispatchEvent('pointerup', { clientX: 196, clientY: 767, button: 0 })
   }
-  await expect(canvas).toHaveAttribute('aria-label', /6 秒 · 超时选择 独自下山修行/)
+  await expect(canvas).toHaveAttribute('aria-label', /6 秒 · 超时选择 修改数值/)
   await page.clock.fastForward(2100)
   await expect(canvas).toHaveAttribute('aria-label', /4 秒/)
   await button(page, 'Android').click()
   await expect(canvas).toHaveAttribute('width', '360')
   await page.clock.fastForward(4200)
-  await expect(canvas).toHaveAttribute('aria-label', /散修之路/)
+  await expect(canvas).toHaveAttribute('aria-label', /第二结局/)
 })
 
 test('节点库可直接添加限时选择，关闭计时后保留选项', async ({ page }) => {
@@ -235,9 +236,9 @@ test('编辑属性条件、阻止误删引用、刷新后按置灰和隐藏规�
   await expect(page.locator('.answer')).toHaveCount(2)
   await expect(page.locator('.answer').first()).toBeDisabled()
   await expect(page.locator('.answer').first()).toContainText('需要悟性 > 8（当前 8）')
-  await expect(button(page, '参加入门试炼')).toHaveCount(0)
-  await button(page, '独自下山修行').click()
-  await expect(page.locator('.type-label')).toContainText('散修之路')
+  await expect(button(page, '判断条件')).toHaveCount(0)
+  await button(page, '修改数值').click()
+  await expect(page.locator('.type-label')).toContainText('第二结局')
   await button(page, '关闭').click()
   await page.locator('.card.choice').click()
   await first.getByLabel('移除条件').click()
@@ -256,12 +257,12 @@ test('手机预览不能点击置灰项，隐藏默认项不泄露，超时选�
   const canvas = page.frameLocator('iframe').locator('canvas')
   await expect(canvas).toHaveAttribute(
     'aria-label',
-    /超时选择 独自下山修行.*参加入门试炼（不可选）需要灵力 ≥ 60/,
+    /超时选择 修改数值.*判断条件（不可选）需要灵力 ≥ 60/,
   )
-  await expect(canvas).not.toHaveAttribute('aria-label', /引荐信/)
+  await expect(canvas).not.toHaveAttribute('aria-label', /进入剧情/)
   await canvas.dispatchEvent('pointerup', { clientX: 196, clientY: 718, button: 0 })
-  await expect(canvas).toHaveAttribute('aria-label', /山门抉择/)
-  await expect(canvas).toHaveAttribute('aria-label', /散修之路/)
+  await expect(canvas).toHaveAttribute('aria-label', /选择路径/)
+  await expect(canvas).toHaveAttribute('aria-label', /第二结局/)
 })
 
 test('全部隐藏时可回退或重开，不经过任何被锁住的分支', async ({ page }) => {
@@ -332,8 +333,8 @@ test('选项从单条件扩展为全部或任意，保留数值、删除引用�
   await button(page, '取消').click()
   await button(page, '运行测试').click()
   await button(page, '开始试玩').click()
-  await button(page, '出示引荐信').click()
-  await expect(page.locator('.type-label')).toContainText('故人引荐')
+  await button(page, '进入剧情').click()
+  await expect(page.locator('.type-label')).toContainText('流程分支')
   await button(page, '关闭').click()
   await page.locator('.card.choice').click()
   await row.getByLabel('移除条件 1').click()
@@ -402,8 +403,8 @@ test('条件节点可切换全部和任意，删除第一条保留第二条与�
   await expect(button(page, '置灰')).toHaveCount(0)
   await button(page, '运行测试').click()
   await button(page, '开始试玩').click()
-  await button(page, '参加入门试炼').click()
-  await expect(page.locator('.type-label')).toContainText('散修之路')
+  await button(page, '判断条件').click()
+  await expect(page.locator('.type-label')).toContainText('第二结局')
   await expect(page.locator('.timeline')).toContainText('· 不满足')
   await button(page, '结束测试').click()
   await card.click()
@@ -416,8 +417,8 @@ test('条件节点可切换全部和任意，删除第一条保留第二条与�
   await button(page, '取消').click()
   await button(page, '运行测试').click()
   await button(page, '开始试玩').click()
-  await button(page, '参加入门试炼').click()
-  await expect(page.locator('.type-label')).toContainText('拜入仙门')
+  await button(page, '判断条件').click()
+  await expect(page.locator('.type-label')).toContainText('第一结局')
   await expect(page.locator('.timeline')).toContainText('· 满足')
   await button(page, '结束测试').click()
   await card.click()
@@ -425,7 +426,7 @@ test('条件节点可切换全部和任意，删除第一条保留第二条与�
   await expect(button(page, '项目变量')).toContainText('悟性')
   await expect(page.getByLabel('触发数值')).toHaveValue('8')
   await expect(button(page, '满足任意')).toHaveCount(0)
-  await expect(page.locator('.target-line button')).toHaveText(['拜入仙门', '散修之路'])
+  await expect(page.locator('.target-line button')).toHaveText(['第一结局', '第二结局'])
 })
 
 mcpTest('MCP 创建组合判断节点并导出 HTML，按满足与不满足自动分流', async ({ page, call }) => {
@@ -482,4 +483,132 @@ test('空白项目新建判断时可创建变量，按初始值设置首条规�
   await second.getByLabel('触发数值').fill('20')
   await page.reload()
   await expect(page.locator('.card.condition')).toContainText('预算 ≥ 12.5 且 预算 < 20')
+})
+
+mcpTest('选项效果在 MCP、超时回放和离线 Canvas 一致，后继判断读取全部更新', async ({ page, call }) => {
+  const { projectId } = await call('create', {
+    name: '兑换',
+    objects: [
+      { id: 'a', name: '买家', category: '用户' },
+      { id: 'b', name: '卖家', category: '商户' },
+    ],
+    variables: [
+      { id: 'cash', objectId: 'a', name: '余额', value: 10 },
+      { id: 'paid', objectId: 'b', name: '余额', value: 0 },
+    ],
+    nodes: [
+      { kind: 'start', id: 's', title: '开始', ports: [{ to: 'q' }] },
+      {
+        kind: 'choice',
+        id: 'q',
+        title: '付款',
+        text: '确认支付？',
+        timeout: { seconds: 2, defaultOption: 1 },
+        ports: [
+          {
+            label: '确认',
+            to: 'c',
+            effects: [
+              { variable: 'cash', op: '-=', value: 3 },
+              { variable: 'paid', op: '+=', value: 3 },
+            ],
+          },
+          { label: '取消', to: 'c' },
+        ],
+      },
+      {
+        kind: 'condition',
+        id: 'c',
+        title: '对账',
+        condition: {
+          match: 'all',
+          rules: [
+            { variable: 'cash', op: '=', value: 7 },
+            { variable: 'paid', op: '=', value: 3 },
+          ],
+        },
+        ports: [{ to: 'y' }, { to: 'n' }],
+      },
+      { kind: 'end', id: 'y', title: '已到账' },
+      { kind: 'end', id: 'n', title: '未支付' },
+    ],
+  })
+  for (const pick of [0, 1, 2]) {
+    const play = await call('play', { projectId, choices: [pick] })
+    expect(play.values).toEqual(pick === 2 ? { cash: 10, paid: 0 } : { cash: 7, paid: 3 })
+    expect(play.trace.at(-1).id).toBe(pick === 2 ? 'n' : 'y')
+  }
+  const { path } = await call('export', { projectId, format: 'html' })
+  await page.clock.install()
+  await page.goto(pathToFileURL(path).href)
+  const canvas = page.locator('canvas')
+  await expect(canvas).toHaveAttribute('aria-label', /超时选择 确认/)
+  await page.clock.fastForward(2100)
+  await expect(canvas).toHaveAttribute('aria-label', /已到账/)
+})
+
+test('选项效果直接创建多个对象属性，排序、移除、撤销、刷新和回退重选', async ({ page }) => {
+  await page.goto('/')
+  const node = page.locator('.card.choice')
+  await node.click()
+  const port = page.locator('.port-config').first()
+  const add = port.getByRole('button', { name: '添加效果' })
+  const rows = port.locator('.effect-row')
+  for (const [name, initial, amount] of [
+    ['货船.燃料', '10', '2.5'],
+    ['港口.库存', '5', '4'],
+  ]) {
+    await add.click()
+    const row = rows.last()
+    await row.getByLabel('项目变量').click()
+    await page.getByRole('combobox', { name: '搜索或输入 对象.属性' }).fill(name)
+    await page.getByLabel('初始值').fill(initial)
+    await button(page, '创建并使用').click()
+    await row.getByLabel('效果数值').fill(amount)
+  }
+  await rows.first().getByLabel('赋值方式').click()
+  await page.getByRole('option', { name: /减少/ }).click()
+  await rows.last().getByLabel('上移效果').click()
+  await expect(rows.first().getByLabel('效果数值')).toHaveValue('4')
+  await expect(node.locator('.branch-effects')).toHaveAttribute(
+    'title',
+    '港口 · 库存 += 4、货船 · 燃料 -= 2.5',
+  )
+  await rows.first().getByLabel('移除效果').click()
+  await expect(rows).toHaveCount(1)
+  await button(page, '撤销').click()
+  await expect(node.locator('.branch-effects')).toHaveText('2')
+  await page.reload()
+  await node.click()
+  await expect(rows.last().getByLabel('效果数值')).toHaveValue('2.5')
+  await button(page, '运行测试').click()
+  await button(page, '开始试玩').click()
+  const fuel = page.locator('.value').filter({ hasText: '货船 · 燃料' }).locator('b')
+  const stock = page.locator('.value').filter({ hasText: '港口 · 库存' }).locator('b')
+  for (let i = 0; i < 2; i++) {
+    await expect(fuel).toHaveText('10')
+    await expect(stock).toHaveText('5')
+    await button(page, '进入剧情').click()
+    await expect(fuel).toHaveText('7.5')
+    await expect(stock).toHaveText('9')
+    await expect(page.locator('.timeline')).toContainText('货船 · 燃料 10 → 7.5')
+    await button(page, '上一步').click()
+  }
+})
+test('空白项目从选项直接新建首个属性，移除最后一条后恢复添加入口', async ({ page }) => {
+  await page.goto('/')
+  await button(page, '新建项目').first().click()
+  await page.getByLabel('项目名称').fill('运输')
+  await button(page, '创建项目').click()
+  await page.locator('.library-item').filter({ hasText: '选项分支' }).click()
+  const port = page.locator('.port-config').first()
+  await port.getByText('添加效果').click()
+  await port.getByLabel('变量名称').fill('港口.船只')
+  await port.getByLabel('初始值').fill('2')
+  await port.getByRole('button', { name: '保存' }).click()
+  await expect(port.getByLabel('项目变量')).toContainText('港口 · 船只')
+  await port.getByLabel('移除效果').click()
+  await expect(page.locator('.branch-effects')).toHaveCount(0)
+  await port.getByText('添加效果').click()
+  await expect(port.getByLabel('项目变量')).toContainText('港口 · 船只')
 })

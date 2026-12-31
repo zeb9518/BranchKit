@@ -3,8 +3,8 @@ import { BatteryFull, RotateCcw, Signal, Wifi, X } from 'lucide-react'
 import type { Project } from '../domain/graph'
 import { offline } from '../export/doubridge'
 import { useCatalog, nodeArtScript, referenced } from '../assets/catalog'
-import { artScript } from '../wenxian/art'
-import { useInkPreview } from '../wenxian/studio'
+import { extension, playerFor } from './extension'
+const usePlayerPreview = extension?.usePreview ?? (() => '')
 import runtime from 'virtual:branchkit-canvas'
 const devices = [
   { name: 'iOS', w: 393, h: 852 },
@@ -32,20 +32,22 @@ export function Phone({ project, close }: { project: Project; close: () => void 
   }, [])
   const d = devices[device]
   const scale = Math.min(1, (w - 44) / (d.w + 22), (h - 110) / (d.h + 22))
-  const ink = useInkPreview(project, frame, close)
+  const preview = usePlayerPreview(project, frame, close)
   const libraries = useCatalog((s) => s.items)
   const html = useMemo(
     () =>
       project.player
-        ? ink
+        ? playerFor(project)
+          ? preview
+          : '<p>请先在本机安装此项目的播放器。</p>'
         : offline(
             project,
-            artScript(project, './wenxian/') +
+            (extension?.artScript(project) ?? '') +
               nodeArtScript(project, referenced(project, libraries)) +
               runtime,
             true,
           ),
-    [project, ink, libraries],
+    [project, preview, libraries],
   )
   return (
     <div className="device-preview">

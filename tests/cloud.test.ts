@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync, statSync, existsSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import nock from 'nock'
-import { demo } from '../src/domain/graph.ts'
+import { demo } from './fixture.ts'
 import { credentialVault, type KeyStore } from '../server/credentials.ts'
 import { cloud } from '../server/cloud.ts'
 import { synchronize, type Bucket } from '../server/revisions.ts'

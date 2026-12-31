@@ -50,7 +50,6 @@ import {
   Copy,
 } from 'lucide-react'
 import {
-  demo,
   block,
   width,
   height,
@@ -67,7 +66,6 @@ import {
 import { Commands, type Command } from './Commands'
 import { snapNode, type Sizes, type Guide } from './alignment'
 import { useStudio } from '../workspace/store'
-import { freeName } from '../domain/projectFile'
 import { Badge, kinds, presetLabels as labels, type NodePreset } from '../shared/NodeBadge'
 import { defaultTimeout } from '../domain/branches'
 import { Mark, Card, Link, dialogueLines, type CardNode } from './Cards'
@@ -79,7 +77,7 @@ import './notes.css'
 import { CloudStatus, SettingsButton } from '../settings/Settings'
 import { regions, StageEditor } from './Stages'
 import { Select } from '../shared/Select'
-import { InkPreview } from '../wenxian/InkPreview'
+import { playerFor } from '../player/extension'
 
 type CanvasNode = CardNode | NoteNode
 const minZoom = 0.2
@@ -113,6 +111,8 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   const [guides, setGuides] = useState<Guide[]>([])
   const { projects, active, past, future, edit, switchTo, travel, snapping, toggleSnap } = useStudio()
   const p = projects.find((p) => p.id === active)!
+  const adapter = playerFor(p)
+  const interactive = adapter?.interactive(p)
   const graph = useMemo(() => sectionGraph(p.nodes), [p.nodes])
   const grouped = graph.sections.filter((s) => s.name).length >= 2
   const [view, setView] = useState<'map' | 'all' | { section: string }>(() => (grouped ? 'map' : 'all'))
@@ -153,7 +153,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   const [pane, setPane] = useState<Pane>(),
     [selected, select] = useState('')
   const ids = aligning ?? (selected ? [selected] : [])
-  const [ink, setInk] = useState<{ start?: string }>()
+  const [playerPreview, setPlayerPreview] = useState<{ start?: string }>()
   const [current, setCurrent] = useState('')
   const [menu, setMenu] = useState<{
     port: string
@@ -164,10 +164,11 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   }>()
   const [sizes, measure] = useState<Sizes>({})
   // Keep long campaigns navigable without mounting hundreds of offscreen cards.
-  const large = p.nodes.length > 100 || !!p.player
+  const needsCulling = (nodes: Block[]) => nodes.length > 100 || (!!p.player && !interactive)
+  const large = needsCulling(localNodes)
   const canReview = grouped || !!section || large || p.nodes.length >= 30
   const [mode, setWires] = useState<WireMode>()
-  const wires = canReview ? (mode ?? 'local') : 'all'
+  const wires = canReview ? (mode ?? (interactive ? 'all' : 'local')) : 'all'
   const [trail, setTrail] = useState<string[]>([])
   const { links, drawn } = useMemo(
     () => canvasRoutes(p.nodes, wires, section?.name),
@@ -307,8 +308,17 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
       group?.nodes.find((n) => n.kind === 'start') ??
       group?.nodes[0] ??
       p.nodes.find((n) => n.kind === 'start')!
+    // navigate runs before setView commits, so use the destination section.
+    const targetLarge = needsCulling(group?.nodes ?? p.nodes)
+    if (!targetLarge && interactive) {
+      // Wait for node measurements and the library's new width before framing a section.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => void rf.fitView({ ...fitOptions, padding: 0.14 })),
+      )
+      return
+    }
     requestAnimationFrame(() => {
-      if (!large && !group) fit()
+      if (!targetLarge && !group) fit()
       else showSection(first, name)
     })
   }
@@ -354,8 +364,12 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
     inspect(id)
   }
   function test() {
-    if (p.player && !validate(p).length) {
-      setInk({})
+    if (p.player && !adapter) {
+      setError('当前项目缺少本机播放器，仍可编辑和导出 JSON。')
+      return
+    }
+    if (adapter && !validate(p).length) {
+      setPlayerPreview({})
       return
     }
     close()
@@ -781,7 +795,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
   }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (blocked || ink || e.isComposing || popup === 'objects') return
+      if (blocked || playerPreview || e.isComposing || popup === 'objects') return
       if (stage !== undefined) {
         if (e.key === 'Escape') setStage(undefined)
         return
@@ -1173,7 +1187,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
           }
         >
           {playing ? <X size={16} /> : <Play size={15} fill="currentColor" />}
-          {playing ? '结束测试' : p.player ? '水墨试玩' : '运行测试'}
+          {playing ? '结束测试' : (adapter?.label ?? '运行测试')}
         </button>
       </header>
       <div className="work">
@@ -1227,7 +1241,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
             edgeTypes={edgeTypes}
             minZoom={minZoom}
             maxZoom={2}
-            fitView={!large && !overview}
+            fitView={!large && !overview && !interactive}
             onlyRenderVisibleElements={large}
             fitViewOptions={fitOptions}
             panActivationKeyCode={null}
@@ -1260,7 +1274,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
           {overview && (
             <SectionMap
               graph={graph}
-              ink={!!p.player}
+              illustrated={!!adapter}
               enter={navigate}
               inspect={(id) => inspect(id, true)}
             />
@@ -1389,11 +1403,15 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
           )}
           {pane === 'edit' && picked && (
             <Panel title="节点配置" close={close}>
-              {p.player && ['choice', 'story', 'end'].includes(picked.kind) && (
+              {adapter && ['choice', 'story', 'end'].includes(picked.kind) && (
                 <button
                   className="secondary"
                   title="以初始属性进入此节点"
-                  onClick={() => setInk({ start: picked.id })}
+                  onClick={() =>
+                    picked.setup && validate(p).some((e) => e.id === picked.id)
+                      ? setPane('check')
+                      : setPlayerPreview({ start: picked.id })
+                  }
                 >
                   <Play size={14} />
                   从此处试玩
@@ -1441,7 +1459,13 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
           )}
         </main>
       </div>
-      {ink && <InkPreview project={p} start={ink.start} close={() => setInk(undefined)} />}
+      {playerPreview && adapter && (
+        <adapter.Preview
+          project={p}
+          start={playerPreview.start}
+          close={() => setPlayerPreview(undefined)}
+        />
+      )}
       {projectMenu && (
         <>
           <div className="mask" onClick={() => setProjectMenu(false)} />
@@ -1575,13 +1599,7 @@ export function Editor({ manage, blocked }: { manage: (page: LibraryPage) => voi
               </Icon>
             </div>
             {popup === 'help' ? (
-              <EditorGuide
-                createDemo={() => {
-                  const copy = demo(true)
-                  copy.name = freeName(projects, copy.name)
-                  change(copy.id, copy)
-                }}
-              />
+              <EditorGuide />
             ) : popup === 'var' ? (
               <VariableForm
                 p={p}

@@ -25,3 +25,20 @@ export function sectionGraph(nodes: Block[]) {
     }
   return { sections: [...groups.values()], edges: [...pairs.values()] }
 }
+
+// Acyclic stories can be read in order, with parallel sections sharing a row.
+// Keep the existing circular overview for campaigns with loops and backtracking.
+export function sectionRows({ sections, edges }: ReturnType<typeof sectionGraph>) {
+  if (edges.some((e) => e.reverse.length)) return
+  const remaining = new Set(sections)
+  const rows: Section[][] = []
+  while (remaining.size) {
+    const row = sections.filter(
+      (s) => remaining.has(s) && !edges.some((e) => e.b === s && remaining.has(e.a)),
+    )
+    if (!row.length) return
+    rows.push(row)
+    row.forEach((s) => remaining.delete(s))
+  }
+  if (rows[0]?.length === 1 && rows.length > 1) return rows
+}

@@ -20,7 +20,7 @@ export function OptionCondition({
     return (
       <AddAttribute
         p={p}
-        choice
+        choice="添加条件"
         apply={(addition) => change(defaultCondition(addition.variable), undefined, addition)}
       />
     )

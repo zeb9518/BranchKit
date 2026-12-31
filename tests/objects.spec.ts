@@ -64,19 +64,21 @@ test('旧变量批量归属对象，改名、同名属性、删除保护、引�
   await expect(page.locator('.branch-gate')).toContainText('探索号 · 灵力')
 })
 
-test('大项目从分区总览整理对象，跨区定位原节点', async ({ page }) => {
-  await page.goto('/?story=wenxian')
+test('从分区总览整理对象，跨区定位引用节点', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('.project-btn').click()
+  await page.locator('.project-list button').filter({ hasText: '测试项目乙' }).click()
   await button(page, '项目对象').click()
-  await create(page, '家书', '任务')
-  await page.getByLabel('搜索对象或属性').fill('河灯去向')
+  await create(page, '角色', '人物')
+  await page.getByLabel('搜索对象或属性').fill('经验')
   await button(page, '批量移动').click()
-  await page.getByRole('checkbox', { name: '河灯去向' }).check()
+  await page.getByRole('checkbox', { name: '经验' }).check()
   await button(page, '移动 1 项').click()
-  await expect(button(page, '河灯去向的画布引用')).toHaveText('3 处')
-  await button(page, '河灯去向的画布引用').click()
-  await page.locator('.object-refs button').filter({ hasText: '那盏灯呢' }).click()
-  await expect(page.getByLabel('节点名称')).toHaveValue('那盏灯呢')
-  await expect(button(page, '项目变量')).toContainText('家书 · 河灯去向')
+  await expect(button(page, '经验的画布引用')).toHaveText('2 处')
+  await button(page, '经验的画布引用').click()
+  await page.locator('.object-refs button').filter({ hasText: '经验判断' }).click()
+  await expect(page.getByLabel('节点名称')).toHaveValue('经验判断')
+  await expect(button(page, '项目变量')).toContainText('角色 · 经验')
 })
 
 test('节点下拉直接创建对象属性并绑定所选规则，支持撤销和复用', async ({ page }) => {

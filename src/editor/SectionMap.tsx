@@ -8,10 +8,11 @@ import {
   X,
   Layers,
 } from 'lucide-react'
+import { setupNames } from '../domain/setup'
 import { labels } from '../domain/graph'
-import { places } from '../wenxian/world'
+import { extension } from '../player/extension'
 import { Badge } from '../shared/NodeBadge'
-import type { sectionGraph, Section } from './sectionGraph'
+import { sectionRows, type sectionGraph, type Section } from './sectionGraph'
 import './sections.css'
 
 const colors = ['#447dea', '#109c86', '#9869d8', '#d48640', '#c55c8d', '#5086a1', '#cf6561']
@@ -21,12 +22,12 @@ function Diagram({
   graph,
   enter,
   inspect,
-  ink,
+  illustrated,
 }: {
   graph: Graph
   enter: (name: string) => void
   inspect: (id: string) => void
-  ink: boolean
+  illustrated: boolean
 }) {
   const { sections, edges } = graph
   const ref = useRef<HTMLDivElement>(null)
@@ -40,7 +41,14 @@ function Diagram({
     observer.observe(ref.current!)
     return () => observer.disconnect()
   }, [])
-  const compact = w < 810 || h < 490 || sections.length > 9
+  const rows = sectionRows(graph)
+  const layered =
+    rows &&
+    rows.length <= 6 &&
+    rows.every((row) => row.length <= 4) &&
+    w >= Math.max(...rows.map((row) => row.length)) * 194
+  const compact = !layered && (w < 810 || h < 490 || sections.length > 9)
+  const boardH = layered ? Math.max(h, rows.length * 144 - 28) : h
   const degree = sections.map((s) => edges.filter((e) => e.a === s || e.b === s).length)
   const hub = degree.indexOf(Math.max(...degree))
   const central = sections.length >= 4 && degree[hub] >= sections.length - 2
@@ -64,9 +72,20 @@ function Diagram({
       if (cost() >= score) swap()
     }
   }
-  const cw = Math.min(224, Math.floor(w * 0.22)),
+  const cw = layered
+      ? Math.min(248, w / Math.max(...rows.map((row) => row.length)) - 24)
+      : Math.min(224, Math.floor(w * 0.22)),
     ch = 96
   const pos = sections.map((s) => {
+    if (layered) {
+      const y = rows.findIndex((row) => row.includes(s))
+      const row = rows[y]
+      const spacing = Math.min(w / row.length, 340)
+      return {
+        x: w / 2 + (row.indexOf(s) - (row.length - 1) / 2) * spacing,
+        y: ch / 2 + 8 + (y * (boardH - ch - 16)) / (rows.length - 1),
+      }
+    }
     const i = ring.indexOf(s)
     if (i < 0) return { x: w / 2, y: h / 2 }
     const a = Math.PI + (2 * Math.PI * i) / ring.length
@@ -87,14 +106,17 @@ function Diagram({
   }
   function card(s: Section) {
     const selected = highlight === s.index
-    const bg = ink && s.nodes.find((n) => n.visual && Object.hasOwn(places, n.visual))?.visual
+    const bg = illustrated && extension?.sectionImage(s.nodes)
     const outgoing = edges.filter((e) => e.a === s || (e.b === s && e.reverse.length))
     const count = s.nodes.filter((n) => n.kind === 'story' || n.kind === 'choice').length
     const end = s.nodes.filter((n) => n.kind === 'end').length
     const events = s.nodes.filter((n) => n.kind === 'event').length
-    const sub = [count && count + ' 段剧情', events && events + ' 事件池', end && end + ' 结局']
-      .filter(Boolean)
-      .join(' · ')
+    const steps = s.nodes.flatMap((n) => (n.setup ? [setupNames[n.setup.mode]] : []))
+    const sub = steps.length
+      ? steps.join(' → ')
+      : [count && count + ' 段剧情', events && events + ' 事件池', end && end + ' 结局']
+          .filter(Boolean)
+          .join(' · ')
     return (
       <article
         key={s.index}
@@ -116,7 +138,7 @@ function Diagram({
             if (e.key === 'Enter') enter(s.name)
           }}
         >
-          {bg && <img alt="" src={'./wenxian/bg-' + bg + '.webp'} />}
+          {bg && <img alt="" src={bg} />}
           <span>
             <b>{String(s.index + 1).padStart(2, '0')}</b> {s.nodes.length} 节点
           </span>
@@ -152,9 +174,13 @@ function Diagram({
     )
   }
   return (
-    <div ref={ref} className={'section-map' + (compact ? ' list-map' : '')} aria-label="分区关系图">
+    <div
+      ref={ref}
+      className={'section-map' + (compact ? ' list-map' : layered ? ' layered-map' : '')}
+      aria-label="分区关系图"
+    >
       {!compact && (
-        <svg className="section-lines" width={w} height={h} aria-hidden>
+        <svg className="section-lines" width={w} height={boardH} aria-hidden>
           <defs>
             {['base', 'active'].map((t) => (
               <marker
@@ -176,12 +202,39 @@ function Diagram({
               dx = two.x - one.x,
               dy = two.y - one.y
             const t = Math.min((cw / 2 + 4) / Math.abs(dx), (ch / 2 + 4) / Math.abs(dy))
+            const mid = (one.y + two.y) / 2
+            const path = layered
+              ? 'M' +
+                one.x +
+                ' ' +
+                (one.y + ch / 2 + 2) +
+                ' C' +
+                one.x +
+                ' ' +
+                mid +
+                ' ' +
+                two.x +
+                ' ' +
+                mid +
+                ' ' +
+                two.x +
+                ' ' +
+                (two.y - ch / 2 - 4)
+              : 'M' +
+                (one.x + dx * t) +
+                ' ' +
+                (one.y + dy * t) +
+                ' L' +
+                (two.x - dx * t) +
+                ' ' +
+                (two.y - dy * t)
             const active = highlight === a.index || highlight === b.index
             const tip = active ? 'url(#tip-active)' : 'url(#tip-base)'
             return (
               <path
                 key={index}
-                d={`M${one.x + dx * t} ${one.y + dy * t} L${two.x - dx * t} ${two.y - dy * t}`}
+                d={path}
+                fill="none"
                 strokeWidth={active ? 2 : 1.5}
                 stroke={active ? 'var(--blue)' : '#8496b2'}
                 opacity={highlight == null || active ? 1 : 0.28}

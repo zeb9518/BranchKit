@@ -285,3 +285,64 @@
   margin-top: 4px;
   color: inherit;
 }
+.option-effects {
+  width: 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 7px;
+}
+.option-effects .condition-heading small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.option-effects .add-condition {
+  margin-left: auto;
+}
+.effect-row {
+  display: grid;
+  align-items: center;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) 52px 58px 20px;
+}
+.effect-row:has(.effect-order) {
+  grid-template-columns: minmax(0, 1fr) 52px 58px 18px 20px;
+}
+.effect-row .target-btn {
+  gap: 2px;
+  padding: 0 6px;
+}
+.effect-row .target-btn small {
+  display: none;
+}
+.effect-row input:not(.search input) {
+  height: 36px;
+  padding: 5px;
+  appearance: textfield;
+}
+.effect-row input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.effect-order button {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  border-radius: 4px;
+}
+.effect-order button:enabled:hover {
+  color: var(--blue);
+  background: light-dark(#e5edff, #243652);
+}
+.branch-effects {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 550;
+  font-size: 11px;
+  color: light-dark(#ab610b, #ffc070);
+}
+.branch-gate + .branch-effects,
+.branch-effects + .branch-info {
+  margin-left: 0;
+}

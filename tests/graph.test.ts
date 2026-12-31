@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blank, block, initial, advance, validate, layout, demo } from '../src/domain/graph.ts'
+import { demo } from './fixture.ts'
+import { blank, block, initial, advance, validate, layout } from '../src/domain/graph.ts'
 
 test('两个示例均可校验，布局不改变出口', () => {
   for (const p of [demo(), demo(true)]) {

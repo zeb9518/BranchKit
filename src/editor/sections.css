@@ -264,3 +264,12 @@
     width: 30px;
   }
 }
+.layered-map {
+  overflow: auto;
+}
+.layered-map .section-face small {
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}

@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { referenceLabel } from '../../domain/conditions'
 import { labels, type Project } from '../../domain/graph'
 import { moveAttributes, attributeReferences, objectGroups } from '../../domain/objects'
 import { ObjectForm, ObjectIcon } from './ObjectForm'
@@ -230,7 +231,7 @@ export function ObjectManager({
                     <small>{[n.stage, labels[n.kind]].filter(Boolean).join(' · ')}</small>
                     {n.title}
                   </span>
-                  <small>{n.kind === 'effect' ? '写入' : '读取'}</small>
+                  <small>{referenceLabel(n, field)}</small>
                   <ArrowRight size={14} />
                 </button>
               ))}

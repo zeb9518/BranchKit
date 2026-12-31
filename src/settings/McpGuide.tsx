@@ -5,7 +5,7 @@ import { useStudio } from '../workspace/store'
 const install =
   'codex mcp add branchkit -- "$(command -v node)" --experimental-strip-types "$PWD/server/mcp.ts"'
 const example =
-  '用 branchkit_create 创建《山门初试》（1 次选择、2 个结局），用 branchkit_validate 校验并用 branchkit_play 回放两条路线。'
+  '用 branchkit_create 创建《林间岔路》（1 次选择、2 个结局），用 branchkit_validate 校验并用 branchkit_play 回放两条路线。'
 const tools = [
   ['list', '列出本机项目'],
   ['get', '读取项目与便签'],

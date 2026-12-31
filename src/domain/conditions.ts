@@ -25,11 +25,25 @@ export function setNodeCondition(node: Block, condition: Condition) {
   else delete node.condition
 }
 
-export function referencedVariables(node: Block) {
-  if (node.kind === 'effect') return [node.variable]
+function readVariables(node: Block) {
   const keys = (condition: Condition) => conditionRules(condition).map((rule) => rule.variable)
   if (node.kind === 'condition') return keys(nodeCondition(node))
   return node.ports.flatMap((port) => (port.condition ? keys(port.condition) : []))
+}
+
+function writtenVariables(node: Block) {
+  if (node.kind === 'effect') return [node.variable]
+  if (node.setup) return node.setup.items.flatMap((item) => item.effects.map((e) => e.variable))
+  return node.ports.flatMap((port) => port.effects?.map((effect) => effect.variable) ?? [])
+}
+
+export function referencedVariables(node: Block) {
+  return [...readVariables(node), ...writtenVariables(node)]
+}
+
+export function referenceLabel(node: Block, id: string) {
+  if (!writtenVariables(node).includes(id)) return '读取'
+  return readVariables(node).includes(id) ? '读写' : '写入'
 }
 
 export function usesVariable(node: Block, id: string) {

@@ -2,8 +2,7 @@ import { create } from 'zustand'
 import { z } from 'zod'
 import { imageInfo, uuid, title } from './manifest'
 import type { Project } from '../domain/graph'
-import { places, cast } from '../wenxian/world'
-import { roster, sheets } from '../wenxian/atlas'
+import type { PlayerExtension } from '../player/extension'
 
 export const imageSchema = imageInfo.extend({
   src: z.string().regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
@@ -20,37 +19,12 @@ export type Picture = {
   src: string
 }
 export type Catalog = { id: string; name: string; images: Picture[] }
-export const builtIn: Catalog = {
-  id: 'wenxian',
-  name: '凡人问仙 · 水墨',
-  images: [
-    ...Object.entries(places).map(([k, name]) => ({
-      id: 'bg-' + k,
-      kind: 'background' as const,
-      name,
-      src: './wenxian/bg-' + k + '.webp',
-    })),
-    ...Object.entries(cast).map(([k, name]) => ({
-      id: 'actor-' + k,
-      kind: 'portrait' as const,
-      name,
-      src: './wenxian/actor-' + k + '.webp',
-    })),
-    ...sheets.map((id) => ({
-      id,
-      kind: 'atlas' as const,
-      name:
-        roster
-          .filter((r) => r.poses.some((f) => f.sheet === id))
-          .map((r) => r.name)
-          .join(' · ') + (id.endsWith('-poses') ? ' · 姿态' : ''),
-      src: './wenxian/' + id + '.webp',
-    })),
-  ],
-}
-export const baseLibrary = (p: Project) => !!p.player || p.id === 'wenxian-v01'
+let extension: PlayerExtension | undefined
+export let builtIn: Catalog | undefined
+export const baseLibrary = (p: Project) => !!extension?.baseLibrary(p)
+
 export const bound = (p: Project, id: string) =>
-  (baseLibrary(p) && id === builtIn.id) || !!p.libraries?.includes(id)
+  (baseLibrary(p) && id === builtIn?.id) || !!p.libraries?.includes(id)
 export const uses = (p: Project, id: string) =>
   p.nodes.some((n) => n.media?.background === id || n.media?.portrait === id)
 export function available(p: Project, catalogs: Catalog[]) {
@@ -69,7 +43,7 @@ const initialMeta = {
 type Meta = typeof initialMeta
 export type CatalogState = { items: Catalog[]; ready: boolean; error: string; meta: Meta }
 export const useCatalog = create<CatalogState>(() => ({
-  items: [builtIn],
+  items: [],
   ready: false,
   error: '',
   meta: initialMeta,
@@ -83,7 +57,10 @@ function database() {
     req.onerror = () => reject(req.error)
   }))
 }
-export async function loadCatalog() {
+export async function loadCatalog(adapter?: PlayerExtension) {
+  extension = adapter
+  builtIn = adapter?.catalog
+  const defaults = builtIn ? [builtIn] : []
   try {
     const base = await database()
     const req = base.transaction('libraries').objectStore('libraries').getAll()
@@ -93,7 +70,7 @@ export async function loadCatalog() {
     })
     const meta = rows.find((c): c is Meta => c.id === metaId) ?? initialMeta
     const custom = rows.filter((c): c is Catalog => c.id !== metaId)
-    useCatalog.setState({ items: [builtIn, ...custom], ready: true, error: '', meta })
+    useCatalog.setState({ items: [...defaults, ...custom], ready: true, error: '', meta })
   } catch {
     useCatalog.setState({ ready: true, error: '无法读取浏览器素材库，请检查本地存储权限。' })
   }

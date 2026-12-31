@@ -1,7 +1,7 @@
 import { freeName } from '../domain/projectFile.ts'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { example, type Project } from '../domain/graph.ts'
+import type { Project } from '../domain/graph.ts'
 
 type ProjectAction = 'trash' | 'purge' | 'restore'
 type State = {
@@ -26,7 +26,6 @@ type State = {
   switchTo: (id: string, add?: Project) => void
   travel: (undo: boolean) => void
 }
-const a = example()
 let lastGroup = '',
   lastEdit = 0
 function pending(s: State, id: string) {
@@ -71,8 +70,8 @@ export const useStudio = create<State>()(
       cloudChanges: {},
       pendingEdits: {},
       bases: {},
-      projects: [a, example(true)],
-      active: a.id,
+      projects: [],
+      active: '',
       trash: [],
       discard: (id, target) =>
         set((s) => {

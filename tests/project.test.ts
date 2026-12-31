@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { advance, demo, initial, validate, layout, width } from '../src/domain/graph.ts'
+import { demo } from './fixture.ts'
+import { advance, initial, validate, layout, width } from '../src/domain/graph.ts'
 import { parseFile, playable, toFile } from '../src/domain/projectFile.ts'
 import { offline, sourceZip } from '../src/export/doubridge.ts'
 import { assets } from '../src/export/handoff.ts'

@@ -2,10 +2,12 @@ import type { Block } from '../domain/graph'
 import { autoSeconds, duration, storyMode } from '../player/playback'
 import { Select } from '../shared/Select'
 export function StoryTiming({
+  archiveAuto = false,
   node,
   patch,
 }: {
   node: Block
+  archiveAuto?: boolean
   patch: (fn: (n: Block) => void, key?: string) => void
 }) {
   const mode = storyMode(node)
@@ -19,8 +21,10 @@ export function StoryTiming({
           options={[
             {
               value: 'auto',
-              label: '按字数自动推进',
-              hint: '约 ' + autoSeconds(node.text) + ' 秒',
+              label: archiveAuto ? '直接记入回顾' : '按字数自动推进',
+              hint: archiveAuto
+                ? '保留剧情，直接进入下一次选择'
+                : '约 ' + autoSeconds(node.text) + ' 秒',
             },
             { value: 'timed', label: '指定时长' },
             { value: 'manual', label: '手动继续' },

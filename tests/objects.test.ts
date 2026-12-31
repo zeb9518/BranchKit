@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { demo, initial, advance, validate } from '../src/domain/graph.ts'
+import { demo } from './fixture.ts'
+import { initial, advance, validate } from '../src/domain/graph.ts'
 import {
   objectProblem,
   qualifiedVariables,

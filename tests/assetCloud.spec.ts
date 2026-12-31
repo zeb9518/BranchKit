@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { pixel } from './fixture'
 import { cloud } from '../server/cloud'
 
 test('同桶换设备自动恢复节点图片，失败可重试，单改素材库触发自动同步', async ({ browser, baseURL }) => {
@@ -51,18 +51,24 @@ test('同桶换设备自动恢复节点图片，失败可重试，单改素材�
       })
       await p.goto(baseURL!)
       await expect(button(p, '已连接云存储')).toBeVisible()
+      // Both devices start with the same synced revision before A attaches artwork.
+      await button(p, '系统设置').click()
+      await button(p, '立即同步').click()
+      await expect(p.locator('.feedback')).toContainText('已上传')
+      await button(p, '关闭系统设置').click()
     }
+    const baseline = objects.size
     await button(a, '素材库').click()
     await button(a, '新建素材库').click()
     await a.getByLabel('素材库名称').fill('山林')
     await button(a, '创建并选择项目').click()
-    await button(a, '绑定 青云问道').click()
-    await button(a, '绑定 人生选择器').click()
+    await button(a, '绑定 测试项目甲').click()
+    await button(a, '绑定 测试项目乙').click()
     await button(a, '完成').click()
     const input = a.waitForEvent('filechooser')
     await button(a, '导入场景').click()
-    const buffer = readFileSync('public/wenxian/bg-library.webp')
-    await (await input).setFiles({ name: '藏经阁.webp', mimeType: 'image/webp', buffer })
+    const buffer = pixel
+    await (await input).setFiles({ name: '藏经阁.png', mimeType: 'image/png', buffer })
     await expect(button(a, '藏经阁')).toBeVisible()
     await button(a, '关闭素材库').click()
     await a.locator('.card.choice').click()
@@ -72,7 +78,7 @@ test('同桶换设备自动恢复节点图片，失败可重试，单改素材�
     await button(a, '系统设置').click()
     await button(a, '立即同步').click()
     await expect(a.locator('.feedback')).toContainText('失败')
-    expect(objects.size).toBe(1)
+    expect(objects.size).toBe(baseline + 1)
     await sync(a)
     expect(uploads).toBe(1)
     await button(b, '系统设置').click()
@@ -90,7 +96,7 @@ test('同桶换设备自动恢复节点图片，失败可重试，单改素材�
     const img = b.locator('.node-media img')
     await expect(img).toBeVisible()
     expect(
-      (await img.getAttribute('src')) === 'data:image/webp;base64,' + buffer.toString('base64'),
+      (await img.getAttribute('src')) === 'data:image/png;base64,' + buffer.toString('base64'),
     ).toBe(true)
     expect(
       await b.evaluate(() => localStorage.getItem('branchkit.workspace.v1')!.includes('base64,')),

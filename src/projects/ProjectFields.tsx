@@ -24,7 +24,7 @@ export function ProjectFields({ project, copy }: { project?: Project; copy: bool
           name="genre"
           maxLength={16}
           defaultValue={project?.genre ?? ''}
-          placeholder="例如 修真、人生模拟"
+          placeholder="例如 悬疑、冒险"
         />
       </label>
     </>

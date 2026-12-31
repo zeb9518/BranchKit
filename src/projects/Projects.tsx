@@ -28,7 +28,7 @@ import { freeName, parseFile, toFile } from '../domain/projectFile'
 import { useStudio } from '../workspace/store'
 import { offline, sourceZip } from '../export/doubridge'
 import { embedded, nodeArtScript } from '../assets/catalog'
-import { exportInk } from '../wenxian/studio'
+import { playerFor } from '../player/extension'
 import runtime from 'virtual:branchkit-canvas'
 import './projects.css'
 
@@ -94,12 +94,14 @@ function MiniGraph({ p }: { p: Project }) {
   )
 }
 async function download(p: Project, type: 'json' | 'html' | 'zip' | 'handoff') {
+  const adapter = playerFor(p)
+  if (p.player && !adapter && type !== 'json') throw Error('本机缺少此项目的播放器，请导出 JSON。')
   const player = !p.player && type !== 'json' ? nodeArtScript(p, await embedded(p)) + runtime : runtime
   const payload =
     type === 'json'
       ? JSON.stringify(toFile(p), null, 2)
-      : p.player
-        ? await exportInk(p, type === 'html')
+      : adapter
+        ? await adapter.export(p, type === 'html')
         : type === 'html'
           ? offline(p, player)
           : new Uint8Array(sourceZip(p, player, type === 'handoff'))
@@ -478,7 +480,7 @@ export function Projects({
                 剧本与素材交接包
                 <small>
                   {project.player
-                    ? '对白、立绘、场景、可编辑项目与离线水墨版'
+                    ? '对白、立绘、场景、可编辑项目与离线播放器'
                     : '剧本、素材生成清单、预览与小站源工程'}
                 </small>
               </span>

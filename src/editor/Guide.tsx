@@ -1,5 +1,5 @@
-import { Boxes, Route, PanelsTopLeft, Plus } from 'lucide-react'
-export function Guide({ createDemo }: { createDemo: () => void }) {
+import { Boxes, Route, PanelsTopLeft } from 'lucide-react'
+export function Guide() {
   return (
     <div className="guide">
       <h4>
@@ -27,6 +27,9 @@ export function Guide({ createDemo }: { createDemo: () => void }) {
       <p>
         「条件判断」也可添加多条条件。选择「满足全部」或「满足任意」，运行时自动进入「满足」或「不满足」出口。
       </p>
+      <p>
+        在选项下点「添加效果」，可依次增加、减少或设定多个对象的属性。用上下箭头调整顺序。选中后一次执行全部效果，后续判断使用更新后的数值。
+      </p>
       <p>随机分支按百分比分配。留空的分支平分剩余概率，填 0 可停用，点击「恢复均分」可重置。</p>
       <p>
         在已连接的选项下点「添加支线」，新剧情会接回原目标。点击支线连线可继续插入事件。汇合节点显示路径数，点开配置可查看来源。
@@ -49,10 +52,6 @@ export function Guide({ createDemo }: { createDemo: () => void }) {
         剧情分区
       </h4>
       <p>框选节点后点底部「创建分区」。点击区名修改成员，点击节点数整组选中，拖动任一卡片一起移动。</p>
-      <button className="secondary" onClick={createDemo}>
-        <Plus size={15} />
-        从人生分区示例新建项目
-      </button>
       <hr />
       <p>V 选择和框选　 H 平移　 空格 临时平移</p>
       <p>F 适应画布　Shift F 定位选中节点　/ 搜索节点</p>

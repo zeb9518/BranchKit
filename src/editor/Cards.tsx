@@ -1,7 +1,9 @@
+import { setupNames } from '../domain/setup'
+import { effectsLabel } from '../domain/effects.ts'
 import { conditionLabel, nodeCondition } from '../domain/conditions'
 import { branchLabel, distribution, formatPercent } from '../domain/branches'
 import { Badge } from '../shared/NodeBadge'
-import { parseCue } from '../wenxian/atlas'
+import { parseCue } from '../domain/dialogue'
 import { memo, useEffect, useRef } from 'react'
 import {
   Handle,
@@ -14,7 +16,18 @@ import {
   type EdgeProps,
   EdgeLabelRenderer,
 } from '@xyflow/react'
-import { EyeOff, LockKeyhole, Flag, Braces, GitMerge, Ellipsis, Plus, Layers, Route } from 'lucide-react'
+import {
+  Zap,
+  EyeOff,
+  LockKeyhole,
+  Flag,
+  Braces,
+  GitMerge,
+  Ellipsis,
+  Plus,
+  Layers,
+  Route,
+} from 'lucide-react'
 import { type Variable, type Block, isMulti, labels, width } from '../domain/graph'
 
 export type CardNode = Node<
@@ -122,11 +135,23 @@ export const Card = memo(function Card({ id, data, selected }: NodeProps<CardNod
       </div>
       {['story', 'choice', 'end'].includes(n.kind) && (
         <div className={'card-text ' + (!n.text ? 'muted' : '')}>
-          {n.speaker && n.text
-            ? dialogueLines(n)
-                .slice(0, 2)
-                .map((line, i) => <span key={i}>{line}</span>)
-            : n.text || '点击填写内容'}
+          {n.setup ? (
+            <>
+              <span>
+                {setupNames[n.setup.mode]} ·{' '}
+                {n.setup.mode === 'points'
+                  ? n.setup.count + ' 点'
+                  : (n.setup.pool ?? n.setup.items.length) + ' 选 ' + n.setup.count}
+              </span>
+              <span>{n.setup.items.map((t) => t.label).join(' · ')}</span>
+            </>
+          ) : n.speaker && n.text ? (
+            dialogueLines(n)
+              .slice(0, 2)
+              .map((line, i) => <span key={i}>{line}</span>)
+          ) : (
+            n.text || '点击填写内容'
+          )}
         </div>
       )}
       {isMulti(n.kind) && (
@@ -159,6 +184,16 @@ export const Card = memo(function Card({ id, data, selected }: NodeProps<CardNod
                         : conditionLabel(o.condition, data.variables)}
                     </span>
                   )}
+                </small>
+              )}
+              {!!o.effects?.length && (
+                <small
+                  className="branch-effects"
+                  title={effectsLabel(o.effects, data.variables)}
+                  aria-label={o.effects.length + ' 条执行效果'}
+                >
+                  <Zap size={12} />
+                  {o.effects.length}
                 </small>
               )}
               {chances && <small className="branch-info">{formatPercent(chances.percentages[i])}</small>}

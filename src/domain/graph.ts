@@ -1,3 +1,5 @@
+import { setupProblem, type Setup } from './setup.ts'
+import { applyEffects, effectOps, type Effect } from './effects.ts'
 import { qualifiedVariables, type ProjectObject } from './objects.ts'
 import {
   conditionRules,
@@ -32,8 +34,10 @@ export type Port = {
   reply?: string
   failure?: string
   condition?: ChoiceCondition
+  effects?: Effect[]
 }
 export type Block = {
+  setup?: Setup
   media?: { background?: string; portrait?: string; character?: string }
   id: string
   kind: Kind
@@ -68,7 +72,7 @@ export type Note = {
 export type Project = {
   objects?: ProjectObject[]
   libraries?: string[]
-  player?: 'wenxian'
+  player?: string
   notes?: Note[]
   id: string
   name: string
@@ -129,91 +133,6 @@ export function blank(name: string, genre: string): Project {
   start.ports[0].to = end.id
   return { id: uid(), name, genre, nodes: [start, end], variables: [] }
 }
-export function demo(life = false): Project {
-  const p = blank(life ? '人生选择器' : '青云问道', life ? '人生模拟' : '修真')
-  const v = { id: uid(), name: life ? '经验' : '灵力', value: 50 }
-  p.variables = [v, { id: uid(), name: life ? '积蓄' : '悟性', value: life ? 100 : 8 }]
-  function make(k: Kind, x: number, y: number, title: string, text = ''): Block {
-    return { ...block(k, x, y, v.id), title, text }
-  }
-  const a = make('start', 0, 211, '开始')
-  const b = make(
-    'choice',
-    225,
-    120,
-    life ? '毕业之后' : '山门抉择',
-    life ? '毕业在即，面对未来的生活，你会如何选择？' : '青云宗开山收徒，你站在山门前，将如何选择？',
-  )
-  const c = make(
-    'story',
-    572,
-    0,
-    life ? '前辈推荐' : '故人引荐',
-    life ? '学长把你的作品集交给了心仪已久的工作室。' : '守山弟子认出信上印记，领你穿过云雾缭绕的石阶。',
-  )
-  const d = make('condition', 572, 155, life ? '经验判断' : '灵力判定')
-  d.value = 60
-  const e = make('effect', 572, 368, life ? '积累经验' : '潜心修炼')
-  e.value = 10
-  const f = make(
-    'end',
-    899,
-    54,
-    life ? '如愿入职' : '拜入仙门',
-    life ? '你走进了梦想中的工作室，开始第一天的工作。' : '你顺利拜入青云宗，成为一名内门弟子。',
-  )
-  const g = make(
-    'end',
-    899,
-    305,
-    life ? '自由职业' : '散修之路',
-    life ? '你开始独自接单，慢慢找到了自己的节奏。' : '你决定云游四方，在天地之间寻找自己的道。',
-  )
-  const choices = life
-    ? ['冒险进山补拍作品', '参加面试', '独立接单']
-    : ['出示引荐信', '参加入门试炼', '独自下山修行']
-  a.ports[0].to = b.id
-  b.ports = [c, d, e].map((n, i) => ({
-    id: uid(),
-    label: choices[i],
-    to: n.id,
-  }))
-  c.ports[0].to = f.id
-  d.ports[0].to = f.id
-  d.ports[1].to = g.id
-  e.ports[0].to = g.id
-  p.nodes = [a, b, c, d, e, f, g]
-  if (life) {
-    const accident = make(
-      'end',
-      870,
-      155,
-      '未寄出的作品集',
-      '山洪冲毁了便桥。你没能走出峡谷，背包里还装着没寄出的作品集。',
-    )
-    const trip = make(
-      'story',
-      555,
-      0,
-      '雨季写生',
-      '暴雨将至，桥头亮起了警示灯。你想赶在天黑之前过桥，拍下最后一张照片。',
-    )
-    c.position = { x: 1180, y: 0 }
-    d.position = { x: 1180, y: 180 }
-    e.position = { x: 1180, y: 400 }
-    f.position.x = 1500
-    g.position.x = 1500
-    b.position.y = 230
-    a.position.y = 320
-    trip.ports[0].to = c.id
-    trip.risk = { chance: 15, to: accident.id }
-    b.ports[0].to = trip.id
-    for (const n of [a, b, trip, accident]) n.stage = '1–20 岁 · 求学'
-    for (const n of [c, d, e, f, g]) n.stage = '20–40 岁 · 职业'
-    p.nodes.push(trip, accident)
-  }
-  return p
-}
 export type Issue = { id: string; message: string }
 export function validate(p: Project): Issue[] {
   const issues: Issue[] = []
@@ -223,6 +142,11 @@ export function validate(p: Project): Issue[] {
   if (starts.length !== 1) issues.push({ id: '', message: '需要且只能有一个开始节点' })
   for (const n of p.nodes) {
     const fail = (message: string) => issues.push({ id: n.id, message })
+    if (n.setup) {
+      if (n.kind !== 'story' || !p.player) fail('互动设置仅适用于互动剧情')
+      const problem = setupProblem(n.setup, variables)
+      if (problem) fail(problem)
+    }
     if (n.risk) {
       if (n.kind === 'start' || n.kind === 'end' || !(n.risk.chance > 0 && n.risk.chance <= 100))
         fail('提前结局概率需大于 0 且不超过 100%')
@@ -269,6 +193,14 @@ export function validate(p: Project): Issue[] {
           conditionRules(port.condition).some((rule) => !variables.has(rule.variable)))
       )
         fail('「' + port.label + '」的触发条件缺少有效的项目变量')
+      if (port.effects) {
+        if (n.kind !== 'choice') fail('仅选项分支可以设置执行效果')
+        for (const [i, effect] of port.effects.entries()) {
+          const prefix = '「' + port.label + '」第 ' + (i + 1) + ' 条效果'
+          if (!variables.has(effect.variable)) fail(prefix + '缺少有效属性')
+          if (!effectOps.includes(effect.op) || !Number.isFinite(effect.value)) fail(prefix + '赋值无效')
+        }
+      }
       if (!port.label.trim()) fail('请填写选项名称')
       const next = nodes.get(port.to ?? '')
       if (!next) fail('「' + port.label + '」未连接')
@@ -340,18 +272,18 @@ export function initial(p: Project): Step {
 }
 export function advance(p: Project, s: Step, choice?: string | null, draw = Math.random): Step {
   const n = p.nodes.find((n) => n.id === s.id)!
+  if (n.kind === 'choice') {
+    const variables = qualifiedVariables(p)
+    const { options, timeout } = choiceState(n, s.values, variables)
+    const selected =
+      choice === null ? timeout : options.find((o) => o.port.id === choice && !o.reason)?.port
+    if (!selected) throw Error('没有可用的选项，请检查触发条件')
+    return resolveChoice(n, s, selected, variables, draw, choice === null)
+  }
   const values = { ...s.values }
   const state = { ...s, values }
   let port = n.ports[0],
     note = ''
-  if (n.kind === 'choice') {
-    const { options, timeout } = choiceState(n, values, qualifiedVariables(p))
-    const selected =
-      choice === null ? timeout : options.find((o) => o.port.id === choice && !o.reason)?.port
-    if (!selected) throw Error('没有可用的选项，请检查触发条件')
-    port = selected
-    note = (choice === null ? '超时 · ' : '') + port.label
-  }
   if (n.kind === 'random') {
     port = randomPort(n.ports, draw())
     note = port.label
@@ -373,21 +305,31 @@ export function advance(p: Project, s: Step, choice?: string | null, draw = Math
     port = n.ports[meetsCondition(condition, values) ? 0 : 1]
     note = conditionLabel(condition, qualifiedVariables(p), values) + ' · ' + port.label
   }
-  if (n.kind === 'effect') {
-    const key = n.variable,
-      x = values[key],
-      v = n.value
-    const name = qualifiedVariables(p).find((item) => item.id === key)?.name
-    values[key] = n.op === '+=' ? x + v : n.op === '-=' ? x - v : v
-    if (!Number.isFinite(values[key])) throw Error('数值超出范围')
-    note = name + ' ' + x + ' → ' + values[key]
-  }
+  if (n.kind === 'effect') note = applyEffects(values, qualifiedVariables(p), [n])[0]
+  return exitNode(n, port, state, note, draw)
+}
+
+// The caller checks availability before resolving any costs or rewards.
+export function resolveChoice(
+  n: Block,
+  s: Step,
+  port: Port,
+  variables: Variable[],
+  draw: () => number,
+  timedOut = false,
+) {
+  const values = { ...s.values }
+  const changes = applyEffects(values, variables, port.effects ?? [])
+  const note = [timedOut && '超时', port.label, ...changes].filter(Boolean).join(' · ')
+  return exitNode(n, port, { ...s, values }, note, draw)
+}
+
+function exitNode(n: Block, port: Port, state: Step, note: string, draw: () => number) {
   if (!port?.to) throw Error('没有可用的出口')
   if (n.risk && draw() * 100 < n.risk.chance)
     return {
       ...state,
       id: n.risk.to,
-      values,
       note: [note, '触发提前结局 ' + n.risk.chance + '%'].filter(Boolean).join(' · '),
     }
   return { ...state, id: port.to, note }
@@ -460,24 +402,4 @@ export function destination(p: Project, handle: string) {
   const port: Port = { id: uid(), label }
   branch.ports.splice(branch.ports.length - (branch.kind === 'event' ? 1 : 0), 0, port)
   return port
-}
-
-// The same built-in project on two new devices must have the same identity.
-export function example(life = false) {
-  const p = demo(life)
-  p.id = life ? 'branchkit-life' : 'branchkit-cultivation'
-  const names = new Map<string, string>()
-  p.variables.forEach((v, i) => names.set(v.id, 'var-' + i))
-  p.nodes.forEach((n, i) => names.set(n.id, 'node-' + i))
-  for (const v of p.variables) v.id = names.get(v.id)!
-  for (const n of p.nodes) {
-    n.id = names.get(n.id)!
-    n.variable = names.get(n.variable) ?? ''
-    for (const [i, o] of n.ports.entries()) {
-      o.id = n.id + '-out-' + i
-      o.to = names.get(o.to!)
-    }
-    if (n.risk) n.risk.to = names.get(n.risk.to)!
-  }
-  return p
 }
